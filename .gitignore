@@ -1,0 +1,3 @@
+# Never commit your own money data
+*.csv
+snout-backup-*.json

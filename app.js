@@ -58,7 +58,7 @@ const per=(p,k=S.per)=>yearly(p)/PER[k].y;
 const total=(L,k)=>L.reduce((s,p)=>s+per(p,k),0);
 function go(v){S.stack.push(S.view);S.view=v;S.err='';S.confirm=false;S.ncv='';render();scrollTo(0,0);}
 function back(){S.restore=null;if(S.view==='import')S.imp=null;S.view=S.stack.pop()||'home';S.draft=null;S.err='';S.confirm=false;S.ncv='';render();scrollTo(0,0);}
-let toastT;function toast(m){$layer.textContent='';const t=document.createElement('div');t.className='toast';t.textContent=m;$layer.append(t);clearTimeout(toastT);toastT=setTimeout(()=>t.remove(),2600);}
+let toastT;function toast(m,undo){$layer.textContent='';const t=document.createElement('div');t.className='toast';t.textContent=m;if(undo){S.undo=undo;const b=document.createElement('button');b.textContent='Undo';b.dataset.act='undo';t.append(b);}$layer.append(t);clearTimeout(toastT);toastT=setTimeout(()=>t.remove(),undo?7000:2600);}
 
 /* ---------- Pieces ---------- */
 const bar=t=>`<div class="bar"><button class="back" id="back" data-act="back" aria-label="Back">${icon('back')}</button><h1>${esc(t)}</h1></div>`;
@@ -105,6 +105,16 @@ const setRule=(k,p)=>{const L=(cfg().rules||[]).filter(r=>r.k!==k),o=(cfg().rule
 const links=()=>cfg().links||[];
 const sameLink=(a,b)=>a.k===b.k&&a.f===b.f&&a.a===b.a;
 const saveLinks=(add,drop=()=>false)=>saveCfg({links:[...links().filter(l=>!drop(l)&&!add.some(n=>sameLink(n,l))),...add]});
+/* One category for several payees at once; hands back what puts it right again */
+async function sortKeys(keys,c){
+ const all=cfg().rules||[],K=new Set(keys),old=all.filter(q=>K.has(q.k)),was=new Map(old.map(q=>[q.k,q]));
+ if(!await saveCfg({rules:[...all.filter(q=>!K.has(q.k)),...keys.map(k=>({...was.get(k),k,c}))]}))return null;
+ return {keys,old};
+}
+/* Payees still unsorted that start with the same word as one just sorted, like another branch */
+const COMMON=/^(raw|new|the|and|paypal|sumup|stripe|square|transfer|tfr|online|internet|mobile|auckland|wellington|christchurch|hamilton|north|south|east|west|city|first)$/;
+const lead=k=>{const w=k.split(' ')[0];return w.length>2&&!COMMON.test(w)?w:'';};
+const alike=keys=>{const W=new Set(keys.map(lead).filter(Boolean));return loose(S.un?.items||[]).filter(g=>!keys.includes(g.k)&&W.has(lead(g.k)));};
 /* Favourites first, then most used or A to Z */
 const favs=()=>new Set(cfg().fav||[]);
 const catUse=()=>{const n={};book().forEach(t=>{if(t.a>0&&t.on&&t.cat)n[t.cat]=(n[t.cat]||0)+1;});return n;};
@@ -387,17 +397,17 @@ function upBar(){
 const inUp=()=>{const s=upSpan();return s?d=>d>=s[0]&&d<=s[1]:()=>true;};
 const unShown=()=>{const f=inUp();return S.un.items.filter(x=>x.days.some(f));};
 function vUnItem(x,i){
- const open=S.un.open===i&&!x.did,b=(k,n)=>`<button id="un-${i}-${k}" data-act="un${k}" data-k="${i}" aria-pressed="${x.did===k}">${n}</button>`,to=x.did==='move'&&acct(x.to)?.name;
- return `<div class="card"><button class="unh" id="un-open-${i}" data-act="unopen" data-k="${i}" aria-expanded="${open}"><span class="t"><b class="n">${esc(x.name)}</b><small>${FREQ[x.freq].n} · ${esc(acct(x.acct)?.name||'No account')}</small>${x.did?'':x.flags.map(f=>`<small class="flag">${esc(f)}</small>`).join('')}</span><span class="v">${isNaN(amountOf(x.amount))?'?':money(amountOf(x.amount))}</span></button>
+ const open=S.un.open===i&&!x.did,b=(k,n)=>`<button id="un-${i}-${k}" data-act="un${k}" data-k="${i}" aria-pressed="${x.did===k||(!x.did&&k==='pay')}">${n}</button>`,to=x.did==='move'&&acct(x.to)?.name;
+ return `<div class="card"><button class="unh" id="un-open-${i}" data-act="unopen" data-k="${i}" aria-expanded="${open}"><span class="t"><b class="n">${esc(x.name)}</b><small>${FREQ[x.freq].n} · ${esc(acct(x.acct)?.name||'No account')}</small>${x.did?'':x.flags.map(f=>`<small class="flag">${esc(f)}</small>`).join('')+(x.on?'':'<small class="flag">Tap Payment to add it</small>')}</span><span class="v">${isNaN(amountOf(x.amount))?'?':money(amountOf(x.amount))}</span></button>
  ${open?`<div class="edit"><label class="f"><span class="lbl">Name</span><input class="t-in" id="un-name" data-i="${i}" data-f="name" maxlength="60" autocomplete="off" value="${esc(x.name)}"></label><label class="f"><span class="lbl">Amount</span><span class="amt">$<input id="un-amount" data-i="${i}" data-f="amount" inputmode="decimal" autocomplete="off" value="${esc(x.amount)}"></span></label><label class="f"><span class="lbl">How often</span><select class="t-in" id="un-freq" data-i="${i}" data-f="freq">${Object.entries(FREQ).map(([k,f])=>`<option value="${k}" ${k===x.freq?'selected':''}>${f.n}</option>`).join('')}</select></label><button class="lnk" data-act="unone" data-k="${i}">It's not a regular payment</button></div>`:''}
- <div class="seg" role="group" aria-label="${esc(x.name)}">${b('pay','Payment')}${b('move',to?'To '+esc(to):'Transfer')}</div>${x.did==='one'?'<p class="hint" style="margin-top:8px">Left as one-off spending.</p>':''}
+ <div class="seg" role="group" aria-label="${esc(x.name)}">${b('pay',x.did==='pay'?'Payment ✓':'Payment')}${b('move',to?'To '+esc(to):'Transfer')}</div>${x.did==='one'?'<p class="hint" style="margin-top:8px">Left as one-off spending.</p>':''}
  ${x.did&&x.did!=='move'&&!x.cat?`<div style="margin-top:8px">${catBtn('catwho',x.key,(cfg().rules||[]).find(q=>q.k===x.key)?.c)}</div>`:''}</div>`;
 }
 function vSort(){
- const u=S.un||(S.un={items:toAsk(),open:-1}),V=unShown(),G=loose(u.items,inUp()),left=V.filter(x=>!x.did&&x.on).length,any=u.items.length||unsorted().length;
- return bar('Unsorted')+`${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}${any?upBar():''}${V.length?`<div class="sec" style="margin-top:0"><h2>Look regular</h2></div><p class="hint" style="margin-bottom:12px">Is it a payment, or a transfer to another of your accounts?</p>${V.map(x=>vUnItem(x,u.items.indexOf(x))).join('')}`:''}
- ${G.length?`<div class="sec"><h2>What are these for?</h2></div><p class="hint" style="margin-bottom:12px">Answer once and SNOUT remembers. Biggest first.</p>${G.slice(0,40).map((g,i)=>`<div class="card"><div class="real" style="border:0;padding:0 0 10px"><span><b class="n" style="font:600 16px var(--body);white-space:normal;overflow-wrap:anywhere">${esc(g.n)}</b><br>${plural(g.c,'payment')}</span><b>${money(g.v)}</b></div>${`<div class="ncb" style="margin:0">${catBtn('catwho',g.k,'')}<button class="btn sm" id="mv-${i}" data-act="movewho" data-k="${esc(g.k)}" aria-label="${esc(g.n)} is a transfer">Transfer</button></div>`}</div>`).join('')}${G.length>40?`<p class="hint">${G.length-40} more after these.</p>`:''}`:''}
- ${V.length||G.length?'':any?'<div class="empty"><b>Nothing here</b>Nothing to sort in this time.</div>':'<div class="empty"><b>All sorted</b>Nothing left to check.</div>'}${left?dock(left===1?'Last one is a payment':`${left===V.length?'All':'Other'} ${left} are payments`,'unall'):dock('Done','undone')}`;
+ const u=S.un||(S.un={items:toAsk(),open:-1}),V=unShown(),G=loose(u.items,inUp()),left=V.filter(x=>!x.did&&x.on).length,any=u.items.length||unsorted().length,max=u.max||40,sel=ticked();
+ return bar('Unsorted')+`${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}${any?upBar():''}${V.length?`<div class="sec" style="margin-top:0"><h2>Look regular</h2></div><p class="hint" style="margin-bottom:12px">These are set as payments. Tap Transfer on any that go to another of your accounts, then save the rest.</p>${V.map(x=>vUnItem(x,u.items.indexOf(x))).join('')}`:''}
+ ${G.length?`<div class="sec"><h2>What are these for?</h2></div><p class="hint" style="margin-bottom:12px">Answer once and SNOUT remembers. To do several at once, tick them and choose one category.</p>${G.slice(0,max).map((g,i)=>`<div class="card"><div class="real" style="border:0;padding:0 0 10px;align-items:center"><label class="ck"><input type="checkbox" id="tk-${i}" data-tick="${esc(g.k)}" ${u.sel?.has(g.k)?'checked':''} aria-label="Tick ${esc(g.n)}"></label><span style="flex:1"><b class="n" style="font:600 16px var(--body);white-space:normal;overflow-wrap:anywhere">${esc(g.n)}</b><br>${plural(g.c,'payment')}</span><b>${money(g.v)}</b></div><div class="seg" role="group" aria-label="${esc(g.n)}"><button id="py-${i}" data-act="catwho" data-k="${esc(g.k)}" aria-pressed="true">Payment</button><button id="mv-${i}" data-act="movewho" data-k="${esc(g.k)}" aria-pressed="false">Transfer</button></div><div style="margin-top:8px">${catBtn('catwho',g.k,'','Choose a category')}</div></div>`).join('')}${G.length>max?`<button class="btn" data-act="unmore">Show ${Math.min(40,G.length-max)} more of ${G.length-max}</button>`:''}`:''}
+ ${V.length||G.length?'':any?'<div class="empty"><b>Nothing here</b>Nothing to sort in this time.</div>':'<div class="empty"><b>All sorted</b>Nothing left to check.</div>'}${sel.length?dock(`Choose category for ${sel.length}`,'cattick'):left?dock(`Save ${plural(left,'payment')}`,'unall'):dock('Done','undone')}`;
 }
 /* Undo whatever was chosen for a row, so the other button can take over */
 async function unClear(x){
@@ -418,7 +428,7 @@ function sheet(o){S.sheet=o;render();$sheet.querySelector('.sheet button')?.focu
 function shut(){S.sheet=null;render();}
 function drawSheet(){
  const o=S.sheet;$app.inert=!!o;if(!o){$sheet.textContent='';return;}
- if(o.pick)return drawCats(o);
+ if(o.pick)return drawCats(o);if(o.same)return drawSame(o);
  $sheet.innerHTML=`<div class="shade" data-act="shut"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Transfer to"><div class="sec" style="margin:0 0 6px"><h2>Transfer to</h2><button class="lnk" data-act="shut">Cancel</button></div><p class="hint" style="margin-bottom:6px;overflow-wrap:anywhere">${esc(o.name)}</p>${store.accts().filter(a=>!o.from.includes(a.id)).map(a=>`<button class="row" data-act="moveto" data-k="${esc(a.id)}"><span class="t"><b class="n">${dot(a)}${esc(a.name)}</b></span></button>`).join('')}<div class="ncb"><input class="t-in" id="mvnew" maxlength="40" placeholder="New account name" aria-label="New account name" autocomplete="off"><button class="btn pri" data-act="movenew">Add</button></div></div>`;
 }
 function drawCats(o){
@@ -438,8 +448,30 @@ async function catNew(){
 async function catSet(k){
  const o=S.sheet;if(!o?.pick)return;S.sheet=null;
  if(o.pick==='tx'){S.tx.cat=k;S.tx.to='';}else if(o.pick==='pay')S.draft.cat=k;
- else{const ok=await setRule(o.key,{c:k});render();return toast(ok?`Sorted as ${catName(k)}`:'Could not save. Try again.');}
+ else return sortWho(o.keys,k);
  render();
+}
+/* Only what is ticked and on the screen */
+const ticked=()=>{const u=S.un;if(!u?.sel?.size)return [];return loose(u.items,inUp()).slice(0,u.max||40).filter(g=>u.sel.has(g.k)).map(g=>g.k);};
+async function sortWho(keys,c){
+ const undo=await sortKeys(keys,c);keys.forEach(k=>S.un?.sel?.delete(k));if(!undo){render();return toast('Could not save. This device may be out of space.');}
+ const L=S.view==='sort'?alike(keys):[];
+ if(L.length)sheet({same:L.map(g=>({k:g.k,n:g.n,c:g.c,v:g.v,on:true})),cat:c,undo});else render();
+ toast(keys.length>1?`${keys.length} sorted as ${catName(c)}`:`Sorted as ${catName(c)}`,undo);
+}
+async function sameSave(){
+ const o=S.sheet,keys=o.same.filter(x=>x.on).map(x=>x.k);if(!keys.length)return shut();
+ S.sheet=null;const undo=await sortKeys(keys,o.cat);keys.forEach(k=>S.un?.sel?.delete(k));render();
+ undo?toast(`${plural(keys.length,'more')} sorted as ${catName(o.cat)}`.replace('mores','more'),undo):toast('Could not save. This device may be out of space.');
+}
+async function undoSort(){
+ const u=S.undo;S.undo=null;$layer.textContent='';if(!u)return;const K=new Set(u.keys);S.sheet=null;
+ const ok=await saveCfg({rules:[...(cfg().rules||[]).filter(q=>!K.has(q.k)),...u.old]});render();toast(ok?'Undone':'Could not undo. Try again.');
+}
+function drawSame(o){
+ const y=$sheet.querySelector('.sheet')?.scrollTop||0,f=document.activeElement?.id,n=o.same.filter(x=>x.on).length;
+ $sheet.innerHTML=`<div class="shade" data-act="shut"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Sort these too?"><div class="sec" style="margin:0 0 6px"><h2>Sort these too?</h2><button class="lnk" data-act="shut">No thanks</button></div><p class="hint" style="margin-bottom:6px">Similar names. Untick any that aren't ${esc(catName(o.cat))}.</p>${o.same.map((x,i)=>`<label class="row"><span class="ck"><input type="checkbox" id="same-${i}" data-same="${i}" ${x.on?'checked':''}></span><span class="t"><b class="n">${esc(x.n)}</b><small>${plural(x.c,'payment')}</small></span><span class="v">${money(x.v)}</span></label>`).join('')}<button class="btn pri" style="margin-top:14px" data-act="samesave">${n?`Sort ${n} as ${esc(catName(o.cat))}`:'Leave them'}</button></div>`;
+ $sheet.querySelector('.sheet').scrollTop=y;if(f)document.getElementById(f)?.focus({preventScroll:true});
 }
 async function moveNew(){
  const n=document.getElementById('mvnew').value.trim();if(!n)return document.getElementById('mvnew').focus();
@@ -624,7 +656,8 @@ const ACT={
  async star(k){const f=favs();f.has(k)?f.delete(k):f.add(k);if(!await saveCfg({fav:[...f]}))toast('Could not save. Try again.');render();},
  async csort(k){await saveCfg({csort:k});render();},async ssort(k){await saveCfg({ssort:k});render();},
  cattx(){sheet({pick:'tx',name:nice(S.tx.n),v:S.tx.cat});},catpay(){sheet({pick:'pay',name:S.draft.name||'New payment',v:S.draft.cat,none:guessCat(S.draft.name)?'Automatic':'None'});},
- catwho(k){const x=S.un.items.find(x=>x.key===k),t=unsorted().find(t=>t.key===k);sheet({pick:'who',key:k,name:x?.name||nice(t.n),v:(cfg().rules||[]).find(q=>q.k===k)?.c});},
+ catwho(k){const x=S.un.items.find(x=>x.key===k),t=unsorted().find(t=>t.key===k);sheet({pick:'who',keys:[k],name:x?.name||nice(t.n),v:(cfg().rules||[]).find(q=>q.k===k)?.c});},
+ cattick(){const K=ticked();if(K.length)sheet({pick:'who',keys:K,name:plural(K.length,'payee')});},samesave:sameSave,undo:undoSort,unmore(){S.un.max=(S.un.max||40)+40;render();},
  up(k){S.up.p=k;S.up.ym='';render();},upmon(k){const n=ymAdd(S.up.ym||lastYm(),k*S.up.p);S.up.ym=n>=lastYm()?'':n;render();},
  async delcat(k){if(S.confirm!==k){S.confirm=k;return render();}S.confirm=false;if(!await saveCfg({cats:cfg().cats.filter(c=>c.k!==k)}))toast('Could not delete. Try again.');render();},
  unopen(k){if(S.un.items[k].did)return;S.un.open=S.un.open===+k?-1:+k;render();},undone:toSpend,
@@ -659,6 +692,8 @@ document.addEventListener('input',e=>{const t=e.target,x=S.view==='sort'?S.un?.i
  if(t.dataset?.m&&S.imp?.stage==='csv'){const f=S.imp.q[t.dataset.q];f.map[t.dataset.m]=+t.value;f.open=true;render();return;}
  if(t.dataset?.x&&S.tx){S.tx[t.dataset.x]=t.value;return;}
  if(t.id==='q'){S.tf.q=t.value;render();return;}
+ if(t.dataset?.tick!=null){const u=S.un;u.sel??=new Set();t.checked?u.sel.add(t.dataset.tick):u.sel.delete(t.dataset.tick);render();return;}
+ if(t.dataset?.same&&S.sheet?.same){S.sheet.same[t.dataset.same].on=t.checked;render();return;}
  if(t.dataset?.up){S.up[t.dataset.up]=t.value;return;}
  if(t.id==='nc'){S.ncv=t.value;return;}
  const f=e.target.dataset?.f;if(f&&S.draft){S.draft[f]=e.target.value;if(f==='acct')render();}});

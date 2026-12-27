@@ -122,3 +122,4 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--accent);font-weight:60
 .vs{text-align:left;margin:0 0 16px;padding-top:4px}.vsr{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;background:none;border:0;padding:0;font-size:15px;color:var(--fg);opacity:1}button.vsr{min-height:44px}div.vsr{padding-top:8px}.vsr span{display:flex;align-items:center;gap:6px}.vsr svg{width:12px;height:12px;color:var(--muted)}.vsr b{font:500 16px var(--mono)}
 .vsb{display:grid;gap:3px;background:var(--surface-2);border-radius:4px;overflow:hidden}.vsb i,.vsb u{display:block;height:16px;border-radius:0 4px 4px 0;background:var(--c0)}.vsb u{background:var(--c2)}
 .vsd{font-weight:600;margin:8px 0 0}.vsd.over{color:var(--danger)}
+.bl{display:block;height:3px;border-radius:2px;margin-top:3px;background:var(--fg)}.bl.over{background:var(--danger)}

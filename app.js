@@ -2,7 +2,7 @@
 'use strict';
 /* ---------- Setup ---------- */
 const $app=document.getElementById('app'),$layer=document.getElementById('layer');
-const KEY='snout.items',PKEY='snout.period',BKEY='snout.backup';
+const KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
 /* How often a payment repeats: d = every n days, m = every n months, y = times a year */
 const FREQ={w1:{n:'Weekly',d:7,y:52},w2:{n:'2 weekly',d:14,y:26},w4:{n:'4 weekly',d:28,y:13},m1:{n:'Monthly',m:1,y:12},m2:{n:'2 monthly',m:2,y:6},m3:{n:'3 monthly',m:3,y:4},m6:{n:'6 monthly',m:6,y:2},y1:{n:'Yearly',m:12,y:1}};
 /* Views the summary can switch between */
@@ -48,7 +48,7 @@ const store={mode:'loading',items:{},rev:0,
 
 /* ---------- State ---------- */
 const S={view:'home',stack:[],per:'w',filter:'all',sort:'due',draft:null,err:'',confirm:false,busy:false,hp:0,pieOpen:false,sp:{ym:'',n:1,by:'cat'},tf:null,tx:null,un:null,up:{p:'all',ym:'',from:'',to:''},sheet:null,ncv:''};
-try{const p=localStorage.getItem(PKEY);if(PER[p])S.per=p;}catch(e){}
+try{const p=localStorage.getItem(PKEY);if(PER[p])S.per=p;S.pieOpen=localStorage.getItem(OKEY)==='1';}catch(e){}
 const live=()=>store.pays().filter(p=>!p.paused);
 const acct=id=>{const a=store.items[id];return a&&a.kind==='acct'?a:null;};
 const color=a=>a?`var(--c${(+a.color||0)%6})`:'var(--c5)';
@@ -525,13 +525,10 @@ const goals=()=>(cfg().goals||[]).filter(g=>catName(g.k)&&PER[g.p]);
 const goalIn=(g,k=S.per)=>g.a*PER[g.p].y/PER[k].y;
 /* Goals, plus the regular payments in categories that have no goal */
 const setAside=()=>{const G=goals(),has=new Set(G.map(g=>g.k));return G.reduce((s,g)=>s+goalIn(g),0)+total(live().filter(p=>!has.has(payCat(p))));};
-const goalRow=(k,name,v,a)=>{const over=v-a>.005,s=`<span class="top"><span>${esc(name)}</span><span class="v">${money(v)}</span></span><span class="track"><i style="width:${v>0?Math.min(100,Math.max(1.5,v/a*100)):0}%;background:var(--${over?'danger':'c0'})"></i></span><span class="under"><span class="${over?'over':''}">${over?money(v-a)+' over':money(a-Math.max(0,v))+' left'}</span><span>of ${money(a)}</span></span>`;return k?`<button class="row acc" data-act="hcat" data-k="${esc(k)}">${s}</button>`:`<div class="row acc">${s}</div>`;};
-function budgetBox(by,cnt,sum){
- const P=PER[S.per],G=goals().map(g=>({k:g.k,n:catName(g.k),a:goalIn(g),v:by.get(g.k)||0})).sort((a,b)=>b.v/b.a-a.v/a.a);
- return `<section class="card sum"><h2 class="boxh">Budget</h2><div class="lbl">Set aside each ${P.each}</div><div class="big">${money(setAside())}</div>
- ${live().length?`<div class="real"><span>Going out in the next ${P.next}<br>${plural(cnt,'payment')}</span><b>${money(sum)}</b></div>`:''}
- ${G.length?`<div class="goals">${G.length>1?goalRow('','All goals',G.reduce((s,g)=>s+g.v,0),G.reduce((s,g)=>s+g.a,0)):''}${G.map(g=>goalRow(g.k,g.n,g.v,g.a)).join('')}</div>`:'<p class="hint" style="margin-top:12px">Set a goal for any category and see how you\'re tracking.</p>'}
- <button class="btn" style="margin-top:14px" data-act="budget">${G.length?'Edit goals':'Set goals'}</button></section>`;
+/* Before anything is imported there is no spending to show, so show what regular payments need */
+function asideBox(cnt,sum){
+ const P=PER[S.per];
+ return `<section class="card sum"><div class="lbl" style="margin-top:0">Set aside each ${P.each}</div><div class="big">${money(setAside())}</div><div class="real"><span>Going out in the next ${P.next}<br>${plural(cnt,'payment')}</span><b>${money(sum)}</b></div></section>`;
 }
 /* What a category has averaged lately, for one period: up to the last 3 months of transactions */
 function usual(k){
@@ -547,13 +544,13 @@ function goalsTyped(){
 }
 function vBudget(){
  const b=S.bd,u=usual(b.p),reg={};live().forEach(p=>{const c=payCat(p);reg[c]=(reg[c]||0)+per(p,b.p);});
- return bar('Budget goals')+`<p class="hint" style="margin-bottom:12px">Fill in the ones you want and leave the rest blank.</p>${seg('bper',Object.entries(PER).map(([k,p])=>[k,p.n]),b.p)}${S.err?`<p class="err" role="alert" style="margin-top:12px">${esc(S.err)}</p>`:''}
- <div class="card list" style="margin-top:12px">${b.order.map(k=>{const n=catName(k),h=[u[k]>0&&`Usually ${money(u[k])}`,reg[k]>0&&`${money(reg[k])} is regular`].filter(Boolean);return `<label class="row"><span class="t"><b class="n">${esc(n)}</b>${h.map(x=>`<small>${x}</small>`).join('')}</span><span class="amt gin">$<input id="goal-${esc(k)}" data-goal="${esc(k)}" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="${esc(n)} goal each ${PER[b.p].each}" value="${esc(b.s[k]??goalStr(b.g[k],b.p))}"></span></label>`;}).join('')}</div>${dock('Save goals','goalsave')}`;
+ return bar('Budgets')+`<p class="hint" style="margin-bottom:12px">Fill in the ones you want and leave the rest blank.</p>${seg('bper',Object.entries(PER).map(([k,p])=>[k,p.n]),b.p)}${S.err?`<p class="err" role="alert" style="margin-top:12px">${esc(S.err)}</p>`:''}
+ <div class="card list" style="margin-top:12px">${b.order.map(k=>{const n=catName(k),h=[u[k]>0&&`Usually ${money(u[k])}`,reg[k]>0&&`${money(reg[k])} is regular`].filter(Boolean);return `<label class="row"><span class="t"><b class="n">${esc(n)}</b>${h.map(x=>`<small>${x}</small>`).join('')}</span><span class="amt gin">$<input id="goal-${esc(k)}" data-goal="${esc(k)}" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="${esc(n)} budget each ${PER[b.p].each}" value="${esc(b.s[k]??goalStr(b.g[k],b.p))}"></span></label>`;}).join('')}</div>${dock('Save budgets','goalsave')}`;
 }
 async function goalSave(){
  const e=goalsTyped();if(e)return fail(e);
  if(!await saveCfg({goals:Object.values(S.bd.g)}))return fail('Could not save. This device may be out of space.');
- back();toast('Goals saved');
+ back();toast('Budgets saved');
 }
 
 /* ---------- Spent: a pie of the biggest categories, with every category behind it ---------- */
@@ -583,11 +580,17 @@ function vIncome(){
  <p class="hint" style="margin-bottom:12px">Tap Transfer on any money that came from your own accounts. It won't count as income.</p>
  ${A.length?A.map((g,i)=>`<div class="card"><div class="real" style="border:0;padding:0 0 10px"><span><b class="n" style="font:600 16px var(--body);white-space:normal;overflow-wrap:anywhere">${esc(g.n)}</b><br>${g.c===1?'1 time':g.c+' times'}</span><b>${money(g.v)}</b></div><div class="seg" role="group" aria-label="${esc(g.n)}">${[['in','Income'],['x','Transfer']].map(([k,n])=>`<button id="inc-${i}-${k}" data-act="incset" data-k="${k}|${esc(g.k)}" aria-pressed="${(g.i>0)===(k==='in')}">${n}</button>`).join('')}</div></div>`).join(''):'<div class="empty">No money in for this time.</div>'}`;
 }
+/* One category: spent as the bar, its budget as the thin line under it, both on the same scale */
+function catRow(g,c,max){
+ const w=v=>v>0?Math.min(100,Math.max(1.5,v/max*100)):0,over=g.b&&g.v-g.b>.005;
+ return `<button class="row acc" data-act="hcat" data-k="${esc(g.k)}"><span class="top"><span>${esc(g.n)}${g.c?` <small style="display:inline;font-weight:400">${g.c}</small>`:''}</span><span class="v">${money(g.v)}</span></span><span class="track"><i style="width:${w(g.v)}%;background:${c}"></i></span>${g.b?`<span class="bl ${over?'over':''}" style="width:${w(g.b)}%"></span>`:''}${g.b||g.u?`<span class="under"><span class="${over?'over':''}">${g.b?(over?`${money(g.v-g.b)} over ${money(g.b)}`:`${money(g.b-Math.max(0,g.v))} left of ${money(g.b)}`):''}</span><span>${g.u?`Avg ${money(g.u)}`:''}</span></span>`:''}</button>`;
+}
 function spentBox(R,L){
- const T=sumA(L.filter(t=>t.ct)),W=sumA(L.filter(t=>t.wait)),G=groups(L.filter(t=>t.ct),'cat'),pos=G.filter(g=>g.v>0),C=pieColors(pos),PT=pos.reduce((s,g)=>s+g.v,0),rest=pos.slice(5),
+ const T=sumA(L.filter(t=>t.ct)),W=sumA(L.filter(t=>t.wait)),G=groups(L.filter(t=>t.ct),'cat'),pos=G.filter(g=>g.v>0),C=pieColors(pos),PT=pos.reduce((s,g)=>s+g.v,0),rest=pos.slice(5),U=usual(S.per),B=new Map(goals().map(g=>[g.k,goalIn(g)])),
+ A=[...G,...[...B.keys()].filter(k=>!G.some(g=>g.k===k)).map(k=>({k,n:catName(k),v:0,c:0}))].map(g=>({...g,b:B.get(g.k)||0,u:U[g.k]>0?U[g.k]:0})),max=Math.max(1,...A.map(g=>Math.max(g.v,g.b))),
  P=[...pos.slice(0,5).map(g=>({n:g.n,v:g.v,c:C[g.k]})),...(rest.length?[{n:rest.length===1?rest[0].n:`${rest.length} others`,v:rest.reduce((s,g)=>s+g.v,0),c:'var(--c5)'}]:[])],pc=v=>{const x=v/PT*100;return x<1?'<1%':Math.round(x)+'%';};
  return `<section class="card sum"><h2 class="boxh">Spent</h2><div class="lbl">${esc(rangeName(R))}</div><div class="big">${money(T)}</div>${W>0?`<p class="hint" style="margin:-6px 0 12px">Plus ${money(W)} still in Unsorted</p>`:''}${versus(L,T,W)}
- ${P.length?`<button class="pieb" id="pieb" data-act="pietog" aria-expanded="${S.pieOpen}" aria-label="Spending by category">${pie(P,PT)}<span class="leg">${P.map(p=>`<span>${dotc(p.c)}<span class="ln">${esc(p.n)}</span><b>${pc(p.v)}</b></span>`).join('')}</span></button><button class="lnk pieh" data-act="pietog" tabindex="-1" aria-hidden="true">${S.pieOpen?'Hide categories':'Show every category'}</button>${S.pieOpen?`<div class="goals">${G.map(g=>barRow('hcat',g.k,g.n,C[g.k]||'var(--c5)',g.v,pos[0].v,String(g.c))).join('')}</div>`:''}`:'<p class="hint">Nothing sorted in this time.</p>'}</section>`;
+ ${P.length?`<button class="pieb" id="pieb" data-act="pietog" aria-expanded="${S.pieOpen}" aria-label="Spending by category">${pie(P,PT)}<span class="leg">${P.map(p=>`<span>${dotc(p.c)}<span class="ln">${esc(p.n)}</span><b>${pc(p.v)}</b></span>`).join('')}</span></button><button class="lnk pieh" data-act="pietog" tabindex="-1" aria-hidden="true">${S.pieOpen?'Hide categories':'Show every category'}</button>`:'<p class="hint">Nothing sorted in this time.</p>'}${A.length&&(S.pieOpen||!P.length)?`<div class="goals">${A.some(g=>g.b||g.u)?`<p class="hint" style="margin:4px 0">${A.some(g=>g.b)?'The thin line is your budget. ':''}Avg is each ${PER[S.per].each} over the last 3 months.</p>`:''}${A.map(g=>catRow(g,C[g.k]||'var(--c5)',max)).join('')}</div>`:''}<button class="btn" style="margin-top:12px" data-act="budget">${B.size?'Edit budgets':'Set budgets'}</button></section>`;
 }
 
 const upNext=()=>live().map(p=>({p,t:nextDate(p)})).filter(x=>x.t!=null).sort((a,b)=>a.t-b.t);
@@ -602,8 +605,8 @@ function vHome(){
  const spend=TL.length?`<button class="mbtn" style="display:block" data-act="spend"><span class="lbl">Spent in ${esc(ymName(lastYm(),{month:'long'}))}</span><span class="big" style="display:block;color:var(--fg);font-size:34px;margin-bottom:8px">${money(ts)}</span><span class="split"><i style="flex:${Math.max(0,tr)}"></i><u style="flex:${Math.max(0,ts-tr)}"></u></span><span style="display:flex;justify-content:space-between;gap:10px"><span>${dotc('var(--c0)')}Regular ${money(tr)}</span><span>${dotc('var(--c2)')}One-off ${money(ts-tr)}</span></span></button>`:'';
  const menu=`<div class="menu">${spend||`<button class="mbtn" data-act="spend">${icon('pie')}<span><b>Spending</b><span>See where all your money goes</span></span></button>`}${unBtn(book().filter(t=>t.wait&&t.d.startsWith(lastYm())))}<button class="mbtn" data-act="payments">${icon('list')}<span><b>Payments</b><span>${store.pays().length?plural(store.pays().length,'recurring payment'):'Regular bills and subscriptions'}</span></span></button>${up.length?`<button class="mbtn" data-act="next">${icon('cal')}<span><b>Next up</b><span>${esc(up[0].p.name)}, ${inDays(up[0].t).toLowerCase()}</span></span></button>`:''}<button class="mbtn" data-act="accounts">${icon('card')}<span><b>Accounts</b><span>${store.accts().length?plural(store.accts().length,'account'):'Where the money comes from'}</span></span></button><button class="mbtn" data-act="import">${icon('pdf')}<span><b>Import</b><span>Transactions from your bank</span></span></button></div>`;
  if(!store.pays().length&&!book().length&&!goals().length)return head+`<div class="card empty"><b>This little piggy is empty</b>Add your rent, power, phone or subscriptions and SNOUT works out what they cost you each week, 2 weeks, month and year. Or import a CSV from your bank and it finds them for you.</div>${menu}${dock('+ Add payment','new')}`;
- const R=homeRange(),RL=inRange(R),by=new Map(groups(RL.filter(t=>t.ct),'cat').map(g=>[g.k,g.v])),old=book().at(-1);
- return head+perSeg()+`${old?`<div class="mon hmon"><button class="back" id="hprev" data-act="hper" data-k="-1" aria-label="Earlier" ${old.day>=R[0]?'disabled':''}>${icon('back')}</button><b>${esc(rangeName(R))}</b><button class="back" id="hnext" data-act="hper" data-k="1" aria-label="Later" ${S.hp>=0?'disabled':''}>${icon('fwd')}</button></div>`:'<div style="height:12px"></div>'}${budgetBox(by,cnt,sum)}${old?spentBox(R,RL):''}${menu}${dock('+ Add payment','new')}`;
+ const R=homeRange(),RL=inRange(R),old=book().at(-1);
+ return head+perSeg()+`${old?`<div class="mon hmon"><button class="back" id="hprev" data-act="hper" data-k="-1" aria-label="Earlier" ${old.day>=R[0]?'disabled':''}>${icon('back')}</button><b>${esc(rangeName(R))}</b><button class="back" id="hnext" data-act="hper" data-k="1" aria-label="Later" ${S.hp>=0?'disabled':''}>${icon('fwd')}</button></div>`:'<div style="height:12px"></div>'}${old?spentBox(R,RL):asideBox(cnt,sum)}${menu}${dock('+ Add payment','new')}`;
 }
 function vPayments(){
  const all=store.pays(),chips=[['all','All']],seen=new Set(['all']);
@@ -668,7 +671,7 @@ function vBackup(){
  const has=Object.keys(store.items).length,b=S.restore;
  if(b)return bar('Restore')+`<div class="card"><p style="margin:0">This backup from ${esc(b.when)} has ${counts(b.items)}.</p></div>${has?`<p class="err">It replaces everything in SNOUT now: ${counts(store.items)}.</p>`:''}<div class="two"><button class="btn" data-act="norestore">Cancel</button><button class="btn ${has?'dng':'pri'}" data-act="dorestore">${has?'Replace':'Restore'}</button></div>`;
  return bar('Back up')+`<p class="note">SNOUT keeps everything in this browser on this device. If you clear your browser data or lose your phone, it's gone, so save a backup now and then.</p>${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}
- ${has?`<div class="card"><p style="margin:0 0 14px">Saves ${counts(store.items)}, plus your categories and budget goals, to one file. ${esc(backupAge())}.</p><button class="btn pri" data-act="savebackup">Save backup file</button></div><p class="hint" style="margin-bottom:20px">The file holds your transactions, so keep it somewhere private.</p>`:''}
+ ${has?`<div class="card"><p style="margin:0 0 14px">Saves ${counts(store.items)}, plus your categories and budgets, to one file. ${esc(backupAge())}.</p><button class="btn pri" data-act="savebackup">Save backup file</button></div><p class="hint" style="margin-bottom:20px">The file holds your transactions, so keep it somewhere private.</p>`:''}
  <div class="sec"><h2>Restore</h2></div><p class="hint" style="margin-bottom:12px">Use a backup from this app, from another device or from SNOUT in Claude.</p><label class="btn drop">Choose backup file<input class="sr" type="file" id="restore" accept=".json,application/json"></label>`;
 }
 function saveBackup(){
@@ -717,7 +720,7 @@ function vSettings(){
 }
 function vFresh(){
  const k=S.fk,P=store.pays().length,V=vendorCount(),saved=lastBackup()===today();
- const say={pay:`This deletes all your imported transactions. It keeps ${plural(P,'regular payment')}, your vendor categories, linked transfers and budget goals, and the accounts they use.`,ven:`${plural(V,'vendor')} will lose ${V===1?'its':'their'} category. Any SNOUT recognises get sorted again by themselves, and the rest go back to Unsorted. Nothing else is deleted.`,all:`This deletes ${counts(store.items)}, plus linked transfers and budget goals.`}[k];
+ const say={pay:`This deletes all your imported transactions. It keeps ${plural(P,'regular payment')}, your vendor categories, linked transfers and budgets, and the accounts they use.`,ven:`${plural(V,'vendor')} will lose ${V===1?'its':'their'} category. Any SNOUT recognises get sorted again by themselves, and the rest go back to Unsorted. Nothing else is deleted.`,all:`This deletes ${counts(store.items)}, plus linked transfers and budgets.`}[k];
  return bar(FRESH[k][0])+`${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}<div class="card"><p style="margin:0">${say}</p>${k==='all'&&store.items.cfg?`<label class="chk" style="margin-top:8px"><input type="checkbox" id="keepv" ${S.keepV?'checked':''}>Keep my vendor categories</label>`:''}</div>
  <p class="hint" style="margin-bottom:14px">${saved?'You saved a backup today, so you can restore it if you change your mind.':'A backup is the only way to get this back later.'}</p>
  <div class="end" style="margin-top:0">${saved?'':'<button class="btn" data-act="savebackup">Save a backup first</button>'}<div class="two"><button class="btn" data-act="back">Cancel</button><button class="btn dng" data-act="freshgo">Delete</button></div></div>`;
@@ -793,7 +796,7 @@ const ACT={
  oink(){const l=document.getElementById('logo');l.classList.remove('oink');void l.offsetWidth;l.classList.add('oink');toast('Oink!');},
  back,import(){S.imp={stage:'pick'};go('import');},impcancel(){S.imp={stage:'pick'};S.err='';render();scrollTo(0,0);},
  income(){go('income');},async incset(k){const i=k.indexOf('|');if(!await setRule(k.slice(i+1),{i:k.slice(0,i)}))toast('Could not save. This device may be out of space.');render();},
- hper(k){S.hp=Math.min(0,S.hp+ +k);render();},pietog(){S.pieOpen=!S.pieOpen;render();},
+ hper(k){S.hp=Math.min(0,S.hp+ +k);render();},pietog(){S.pieOpen=!S.pieOpen;try{localStorage.setItem(OKEY,S.pieOpen?'1':'');}catch(e){}render();},
  hcat(k){S.tf={t:'cat',k,q:'',max:100,title:catName(k)||'Not sorted',r:homeRange()};go('txs');},
  budget(){const g={};goals().forEach(x=>g[x.k]=x);const n=catUse();S.bd={p:S.per,g,s:{},order:catList().map(c=>c.k).sort((a,b)=>!!g[b]-!!g[a]||(n[b]||0)-(n[a]||0))};go('budget');},
  bper(k){const e=goalsTyped();if(e)return fail(e);S.err='';S.bd.p=k;render();},goalsave:goalSave,

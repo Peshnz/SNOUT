@@ -148,9 +148,10 @@ function book(){
  /* Matched twice or more: the same payee outside the dates imported for the other account is the same transfer */
  const seen=new Map();L.forEach(t=>{if(t.a>0&&t.pair){const k=t.acct+'|'+t.key,g=seen.get(k)||[];g.push(t.other);seen.set(k,g);}});
  L.forEach(t=>{if(!free(t)||t.link)return;const g=seen.get(t.acct+'|'+t.key);if(!g||g.length<2||g.some(o=>o!==g[0]))return;const [a,b]=range[g[0]];if(t.day<a-4*DAY||t.day>b+4*DAY)t.link=g[0];});
+ const own=new Set(store.accts().map(a=>norm(a.name)));
  for(const t of L){
   if(!t.other)t.other=t.link||'';
-  t.cat=t.a>0?pick(t.c,(t.link||t.pair)&&'x',t.rule?.c,OWN.test(`${t.y||''} ${t.n}`)&&'x',t.reg?.cat,guessCat(t.n)):pick(t.c,t.pair&&'x',t.r?pick(t.rule?.c,guessCat(t.n)):'in');
+  t.cat=t.a>0?pick(t.c,(t.link||t.pair)&&'x',t.rule?.c,OWN.test(`${t.y||''} ${t.n}`)&&'x',t.reg?.cat,guessCat(t.n)):pick(t.c,t.r&&!t.pair?pick(t.rule?.c,guessCat(t.n)):pick(t.rule?.i,(t.pair||isCard(acct(t.acct))||own.has(norm(t.n))||OWN.test(`${t.y||''} ${t.n}`))&&'x','in'));
   t.how=t.o||t.rule?.h||t.h||'';t.on=t.cat!=='x'&&t.cat!=='in';
  }
  bookRev=store.rev;bookL=L.sort((a,b)=>b.day-a.day);
@@ -566,10 +567,26 @@ function pie(P,T){
  let a=0;const at=x=>`${(48*Math.sin(x*2*Math.PI)).toFixed(2)} ${(-48*Math.cos(x*2*Math.PI)).toFixed(2)}`;
  return `<svg class="pie" viewBox="-50 -50 100 100" aria-hidden="true">${P.map(p=>{const b=a+p.v/T,d=`M0 0L${at(a)}A48 48 0 ${b-a>.5?1:0} 1 ${at(b)}z`;a=b;return `<path d="${d}" style="fill:${p.c}"/>`;}).join('')}</svg>`;
 }
+/* ---------- Income against spending ---------- */
+const incomeOf=L=>-sumA(L.filter(t=>t.cat==='in'));
+function versus(L,T,W){
+ const I=incomeOf(L),any=L.some(t=>t.a<0&&!t.r),max=Math.max(I,T,1),d=I-T,w=v=>v>0?Math.max(1.5,v/max*100):0;
+ return `<div class="vs"><button class="vsr" id="vsin" data-act="income" ${any?'':'disabled'}><span>Income${any?icon('fwd'):''}</span><b>${money(I)}</b></button><div class="vsb" aria-hidden="true"><i style="width:${w(I)}%"></i><u style="width:${w(T)}%"></u></div><div class="vsr"><span>Spent</span><b>${money(T)}</b></div>
+ ${any?`<p class="vsd ${d<0?'over':''}">${d<0?`${money(-d)} more spent than came in`:`${money(d)} left over`}${W>0?', before Unsorted':''}</p>`:'<p class="vsd">No money in yet. Import the account your pay goes into.</p>'}</div>`;
+}
+/* Who the money came from, with a way to say it was only moved from another of your accounts */
+function vIncome(){
+ const R=homeRange(),L=inRange(R).filter(t=>t.a<0&&(t.cat==='in'||t.cat==='x')),G=new Map();
+ L.forEach(t=>{const g=G.get(t.key)||{k:t.key,n:nice(t.n),v:0,i:0,c:0};g.v-=t.a;g.c++;if(t.cat==='in')g.i-=t.a;G.set(t.key,g);});
+ const A=[...G.values()].sort((a,b)=>b.v-a.v);
+ return bar('Income')+`<div class="card sum"><div class="lbl" style="margin-top:0">${esc(rangeName(R))}</div><div class="big" style="margin-bottom:0">${money(incomeOf(L))}</div></div>
+ <p class="hint" style="margin-bottom:12px">Tap Transfer on any money that came from your own accounts. It won't count as income.</p>
+ ${A.length?A.map((g,i)=>`<div class="card"><div class="real" style="border:0;padding:0 0 10px"><span><b class="n" style="font:600 16px var(--body);white-space:normal;overflow-wrap:anywhere">${esc(g.n)}</b><br>${g.c===1?'1 time':g.c+' times'}</span><b>${money(g.v)}</b></div><div class="seg" role="group" aria-label="${esc(g.n)}">${[['in','Income'],['x','Transfer']].map(([k,n])=>`<button id="inc-${i}-${k}" data-act="incset" data-k="${k}|${esc(g.k)}" aria-pressed="${(g.i>0)===(k==='in')}">${n}</button>`).join('')}</div></div>`).join(''):'<div class="empty">No money in for this time.</div>'}`;
+}
 function spentBox(R,L){
  const T=sumA(L.filter(t=>t.ct)),W=sumA(L.filter(t=>t.wait)),G=groups(L.filter(t=>t.ct),'cat'),pos=G.filter(g=>g.v>0),C=pieColors(pos),PT=pos.reduce((s,g)=>s+g.v,0),rest=pos.slice(5),
  P=[...pos.slice(0,5).map(g=>({n:g.n,v:g.v,c:C[g.k]})),...(rest.length?[{n:rest.length===1?rest[0].n:`${rest.length} others`,v:rest.reduce((s,g)=>s+g.v,0),c:'var(--c5)'}]:[])],pc=v=>{const x=v/PT*100;return x<1?'<1%':Math.round(x)+'%';};
- return `<section class="card sum"><h2 class="boxh">Spent</h2><div class="lbl">${esc(rangeName(R))}</div><div class="big">${money(T)}</div>${W>0?`<p class="hint" style="margin:-6px 0 12px">Plus ${money(W)} still in Unsorted</p>`:''}
+ return `<section class="card sum"><h2 class="boxh">Spent</h2><div class="lbl">${esc(rangeName(R))}</div><div class="big">${money(T)}</div>${W>0?`<p class="hint" style="margin:-6px 0 12px">Plus ${money(W)} still in Unsorted</p>`:''}${versus(L,T,W)}
  ${P.length?`<button class="pieb" id="pieb" data-act="pietog" aria-expanded="${S.pieOpen}" aria-label="Spending by category">${pie(P,PT)}<span class="leg">${P.map(p=>`<span>${dotc(p.c)}<span class="ln">${esc(p.n)}</span><b>${pc(p.v)}</b></span>`).join('')}</span></button><button class="lnk pieh" data-act="pietog" tabindex="-1" aria-hidden="true">${S.pieOpen?'Hide categories':'Show every category'}</button>${S.pieOpen?`<div class="goals">${G.map(g=>barRow('hcat',g.k,g.n,C[g.k]||'var(--c5)',g.v,pos[0].v,String(g.c))).join('')}</div>`:''}`:'<p class="hint">Nothing sorted in this time.</p>'}</section>`;
 }
 
@@ -666,7 +683,7 @@ function clean(I){
   if(x.kind==='acct'&&str(x.name))out[id]={id,kind:'acct',name:str(x.name,40),color:(+x.color||0)%6,...(typeof x.card==='boolean'&&{card:x.card}),...(Array.isArray(x.refs)&&{refs:x.refs.filter(v=>/^\d{4,5}$/.test(v)).slice(0,20)})};
   else if(x.kind==='pay'&&str(x.name)&&+x.amount>0&&Object.hasOwn(FREQ,x.freq)&&day(x.date))out[id]={id,kind:'pay',name:str(x.name,60),amount:+x.amount,freq:x.freq,date:x.date,acct:str(x.acct),paused:!!x.paused,how:how(x.how),cat:str(x.cat),key:str(x.key),fix:!!x.fix,...(x.ok&&{ok:1})};
   else if(x.kind==='tx'&&Array.isArray(x.tx))out[id]={id,kind:'tx',acct:str(x.acct),ym:str(x.ym,7),tx:x.tx.filter(t=>t&&day(t.d)&&Number.isFinite(t.a)&&str(t.n)&&str(t.i)).map(t=>{const o={i:str(t.i),d:t.d,a:t.a,n:str(t.n),h:how(t.h)};if(str(t.y))o.y=str(t.y);if(str(t.c))o.c=str(t.c);if(how(t.o))o.o=t.o;if(t.r)o.r=1;if(t.one)o.one=1;if(str(t.to))o.to=str(t.to);return o;})};
-  else if(x.kind==='cfg'&&id==='cfg')out.cfg={id,kind:'cfg',cats:(Array.isArray(x.cats)?x.cats:[]).filter(c=>str(c?.k)&&str(c.n)).map(c=>({k:str(c.k),n:str(c.n,30)})),rules:(Array.isArray(x.rules)?x.rules:[]).filter(q=>str(q?.k)).map(q=>({k:str(q.k),...(str(q.c)&&{c:str(q.c)}),...(how(q.h)&&{h:q.h})})),fav:(Array.isArray(x.fav)?x.fav:[]).filter(v=>str(v)),csort:x.csort==='az'?'az':'n',ssort:['c','az'].includes(x.ssort)?x.ssort:'v',goals:(Array.isArray(x.goals)?x.goals:[]).filter(g=>str(g?.k)&&+g.a>0&&Object.hasOwn(PER,g.p)).map(g=>({k:str(g.k),a:+g.a,p:g.p})),links:(Array.isArray(x.links)?x.links:[]).filter(l=>str(l?.k)&&str(l.f)&&str(l.to)).map(l=>({k:str(l.k),f:str(l.f),a:+l.a||0,to:str(l.to)})),no:(Array.isArray(x.no)?x.no:[]).filter(v=>typeof v==='string')};
+  else if(x.kind==='cfg'&&id==='cfg')out.cfg={id,kind:'cfg',cats:(Array.isArray(x.cats)?x.cats:[]).filter(c=>str(c?.k)&&str(c.n)).map(c=>({k:str(c.k),n:str(c.n,30)})),rules:(Array.isArray(x.rules)?x.rules:[]).filter(q=>str(q?.k)).map(q=>({k:str(q.k),...(str(q.c)&&{c:str(q.c)}),...(how(q.h)&&{h:q.h}),...(['in','x'].includes(q.i)&&{i:q.i})})),fav:(Array.isArray(x.fav)?x.fav:[]).filter(v=>str(v)),csort:x.csort==='az'?'az':'n',ssort:['c','az'].includes(x.ssort)?x.ssort:'v',goals:(Array.isArray(x.goals)?x.goals:[]).filter(g=>str(g?.k)&&+g.a>0&&Object.hasOwn(PER,g.p)).map(g=>({k:str(g.k),a:+g.a,p:g.p})),links:(Array.isArray(x.links)?x.links:[]).filter(l=>str(l?.k)&&str(l.f)&&str(l.to)).map(l=>({k:str(l.k),f:str(l.f),a:+l.a||0,to:str(l.to)})),no:(Array.isArray(x.no)?x.no:[]).filter(v=>typeof v==='string')};
  }
  return {...out};
 }
@@ -690,7 +707,7 @@ const LEAVE={
   store.pays().forEach(p=>{out[p.id]={...p,cat:payCat(p)};add(p.acct);});links().forEach(l=>{add(l.f);add(l.to);});
   if(store.items.cfg)out.cfg=store.items.cfg;return out;
  },
- ven(){const c=cfg();return {...store.items,cfg:{...c,id:'cfg',kind:'cfg',rules:(c.rules||[]).filter(q=>q.h).map(({k,h})=>({k,h}))}};},
+ ven(){const c=cfg();return {...store.items,cfg:{...c,id:'cfg',kind:'cfg',rules:(c.rules||[]).filter(q=>q.h||q.i).map(({c,...q})=>q)}};},
  all(){if(!S.keepV||!store.items.cfg)return {};const {links:_,no:__,goals:___,...c}=cfg();return {cfg:c};}
 };
 const FRESH={pay:['All but regular payments','Also keeps your vendor categories'],ven:['Delete vendor categories','Vendors go back to Unsorted'],all:['Delete all','Start again from empty']};
@@ -711,7 +728,7 @@ function freshGo(){
  S.err='';S.imp=S.un=S.tx=S.tf=S.draft=null;S.filter='all';S.sp.ym='';S.up={p:'all',ym:'',from:'',to:''};S.stack=[];S.view='home';render();scrollTo(0,0);
  toast(k==='pay'?'Transactions deleted':k==='ven'?'Vendor categories deleted':'Deleted',{items:old});
 }
-const VIEWS={backup:vBackup,budget:vBudget,fresh:vFresh,settings:vSettings,spend:vSpend,txs:vTxs,tx:vTx,sort:vSort,cats:vCats,import:vImport,home:vHome,next:vNext,payments:vPayments,pay:vPay,accounts:vAccounts,acct:vAcct};
+const VIEWS={backup:vBackup,budget:vBudget,fresh:vFresh,settings:vSettings,spend:vSpend,txs:vTxs,tx:vTx,sort:vSort,cats:vCats,import:vImport,home:vHome,next:vNext,income:vIncome,payments:vPayments,pay:vPay,accounts:vAccounts,acct:vAcct};
 function render(){
  const el=document.activeElement,f=el?.id;let pos=null;try{pos=el.selectionStart;}catch(e){}
  if(store.mode==='loading'){$app.innerHTML=`<div class="date"></div>${LOGO}<div class="empty">Sniffing out your payments…</div>`;return;}
@@ -775,6 +792,7 @@ const ACT={
  asktx(){S.confirm='tx';render();},async deltx(){S.busy=true;for(const d of Object.values(store.items).filter(d=>d.kind==='tx'&&d.acct===S.draft.id))if(!await store.del(d.id))return fail('Could not remove them all. Try again.');S.busy=false;S.confirm=false;render();toast('Transactions removed');},
  oink(){const l=document.getElementById('logo');l.classList.remove('oink');void l.offsetWidth;l.classList.add('oink');toast('Oink!');},
  back,import(){S.imp={stage:'pick'};go('import');},impcancel(){S.imp={stage:'pick'};S.err='';render();scrollTo(0,0);},
+ income(){go('income');},async incset(k){const i=k.indexOf('|');if(!await setRule(k.slice(i+1),{i:k.slice(0,i)}))toast('Could not save. This device may be out of space.');render();},
  hper(k){S.hp=Math.min(0,S.hp+ +k);render();},pietog(){S.pieOpen=!S.pieOpen;render();},
  hcat(k){S.tf={t:'cat',k,q:'',max:100,title:catName(k)||'Not sorted',r:homeRange()};go('txs');},
  budget(){const g={};goals().forEach(x=>g[x.k]=x);const n=catUse();S.bd={p:S.per,g,s:{},order:catList().map(c=>c.k).sort((a,b)=>!!g[b]-!!g[a]||(n[b]||0)-(n[a]||0))};go('budget');},

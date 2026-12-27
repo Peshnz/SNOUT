@@ -119,3 +119,6 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--accent);font-weight:60
 .pieh{width:100%;padding:6px 0 0}.gin{flex:none;width:128px;font-size:18px;background:var(--bg)}.gin input{padding:10px 0}
 .see{display:flex;align-items:center;gap:6px;min-height:44px;background:none;border:0;padding:0;font-size:14px;font-weight:600;color:var(--accent);text-align:left}.see svg{width:12px;height:12px;flex:none;transform:rotate(90deg)}.see[aria-expanded=true] svg{transform:rotate(-90deg)}
 .seen{border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:0 0 12px;max-height:50vh;overflow:auto}
+.vs{text-align:left;margin:0 0 16px;padding-top:4px}.vsr{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;background:none;border:0;padding:0;font-size:15px;color:var(--fg);opacity:1}button.vsr{min-height:44px}div.vsr{padding-top:8px}.vsr span{display:flex;align-items:center;gap:6px}.vsr svg{width:12px;height:12px;color:var(--muted)}.vsr b{font:500 16px var(--mono)}
+.vsb{display:grid;gap:3px;background:var(--surface-2);border-radius:4px;overflow:hidden}.vsb i,.vsb u{display:block;height:16px;border-radius:0 4px 4px 0;background:var(--c0)}.vsb u{background:var(--c2)}
+.vsd{font-weight:600;margin:8px 0 0}.vsd.over{color:var(--danger)}

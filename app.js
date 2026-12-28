@@ -2,7 +2,7 @@
 'use strict';
 /* ---------- Setup ---------- */
 const $app=document.getElementById('app'),$layer=document.getElementById('layer');
-const VER=21,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
+const VER=22,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
 /* How often a payment repeats: d = every n days, m = every n months, y = times a year */
 const FREQ={w1:{n:'Weekly',d:7,y:52},w2:{n:'2 weekly',d:14,y:26},w4:{n:'4 weekly',d:28,y:13},m1:{n:'Monthly',m:1,y:12},m2:{n:'2 monthly',m:2,y:6},m3:{n:'3 monthly',m:3,y:4},m6:{n:'6 monthly',m:6,y:2},y1:{n:'Yearly',m:12,y:1}};
 /* Views the summary can switch between */
@@ -705,15 +705,16 @@ const profBtn=()=>`<button class="chip pbtn" id="prof" data-act="prof" aria-hasp
 function drawProf(){
  $sheet.innerHTML=`<div class="shade" data-act="shut"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Budget profile"><div class="sec" style="margin:0 0 6px"><h2>Budget profile</h2><button class="lnk" data-act="shut">Cancel</button></div>${Object.entries(PROF).map(([k,q])=>`<button class="row" id="pf-${k}" data-act="profset" data-k="${k}" aria-pressed="${k===profK()}"><span class="t"><b class="n" ${k===profK()?'style="color:var(--accent)"':''}>${q.n}${k===profK()?' ✓':''}</b><small>${q.d}</small></span></button>`).join('')}<p class="hint" style="margin-top:10px">Switching only changes this view. Your categories and budgets stay as they are.</p></div>`;
 }
+const savedInc=k=>pset().inc?.a>0?String(+profIncome(k).toFixed(2)):'';
 function vBuckets(){
- const b=S.bk,k=profK(),Q=PROF[k],opt=v=>Q.B.map(x=>`<option value="${x[0]}" ${v===x[0]?'selected':''}>${x[1]}</option>`).join(''),avg=avgIncome(S.per),A=store.accts();
- return bar(Q.n+' buckets')+`${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}<label class="f"><span class="lbl">Income each ${PER[S.per].each}</span><span class="amt">$<input id="binc" data-bk="inc" inputmode="decimal" autocomplete="off" placeholder="${avg.toFixed(2)}" value="${esc(b.inc)}"></span><span class="hint">Leave blank to use your average over the last 3 months${avg>0?`, ${money(avg)}`:''}.</span></label>
+ const b=S.bk,k=profK(),Q=PROF[k],opt=v=>Q.B.map(x=>`<option value="${x[0]}" ${v===x[0]?'selected':''}>${x[1]}</option>`).join(''),avg=avgIncome(b.p),A=store.accts();
+ return bar(Q.n+' buckets')+`${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}${seg('binp',Object.entries(PER).map(([k,p])=>[k,p.n]),b.p)}<label class="f" style="margin-top:12px"><span class="lbl">Income each ${PER[b.p].each}</span><span class="amt">$<input id="binc" data-bk="inc" inputmode="decimal" autocomplete="off" placeholder="${avg.toFixed(2)}" value="${esc(b.inc)}"></span><span class="hint">Leave blank to use your average over the last 3 months${avg>0?`, ${money(avg)}`:''}.</span></label>
  <div class="sec"><h2>Categories</h2></div><div class="card list">${catList().map(c=>`<label class="row"><span class="t"><b class="n">${esc(c.name)}</b></span><select class="t-in bsel" id="bm-${esc(c.k)}" data-bm="${esc(c.k)}" aria-label="Bucket for ${esc(c.name)}">${opt(b.m[c.k])}</select></label>`).join('')}</div>
  ${A.length?`<div class="sec"><h2>Accounts</h2></div><p class="hint" style="margin-bottom:12px">If an account is only for one bucket, like holiday savings, choose it here. Money you move into it then counts towards that bucket, and spending from it isn't counted twice.</p><div class="card list">${A.map(a=>`<label class="row"><span class="t"><b class="n">${dot(a)}${esc(a.name)}</b></span><select class="t-in bsel" id="ba-${esc(a.id)}" data-ba="${esc(a.id)}" aria-label="Bucket for ${esc(a.name)}"><option value="">Everyday</option>${opt(b.a[a.id])}</select></label>`).join('')}</div>`:''}${dock('Save buckets','bsave')}`;
 }
 async function bucketSave(){
  const b=S.bk,k=profK(),t=b.inc.trim(),a=t?amountOf(t):0;if(isNaN(a))return fail('Income needs to be an amount like 1500.');
- const inc=a>0?(t===b.was?pset().inc:{a,p:S.per}):null;
+ const inc=a>0?(t===b.was?pset().inc:{a,p:b.p}):null;
  if(!await saveCfg({psets:{...cfg().psets,[k]:{m:b.m,a:Object.fromEntries(Object.entries(b.a).filter(x=>x[1])),...(inc&&{inc})}}}))return fail(FULL);
  back();toast('Buckets saved');
 }
@@ -1034,7 +1035,9 @@ const ACT={...FEEDS,
  back,import(){S.imp={stage:'pick'};go('import');},impcancel(){S.imp={stage:'pick'};S.err='';render();scrollTo(0,0);},
  prof(){sheet({prof:1});},async profset(k){S.sheet=null;S.bkt='';if(PROF[k]&&!await saveCfg({prof:k}))toast('Could not save. Try again.');render();},
  bkt(k){S.bkt=S.bkt===k?'':k;render();},bsave:bucketSave,
- buckets(){const q=pset(),i=q.inc?.a>0?String(+profIncome().toFixed(2)):'',m={};allCats().forEach(c=>m[c[0]]=bucketOf(c[0]));S.bk={inc:i,was:i,m,a:{...q.a}};go('buckets');},
+ /* A saved income is converted. One just typed is kept, as you're saying how often you get it. */
+ binp(k){const b=S.bk,i=savedInc(k);if(b.inc.trim()===b.was)b.inc=i;b.was=i;b.p=k;S.err='';render();},
+ buckets(){const q=pset(),p=q.inc?.a>0?q.inc.p:S.per,i=savedInc(p),m={};allCats().forEach(c=>m[c[0]]=bucketOf(c[0]));S.bk={p,inc:i,was:i,m,a:{...q.a}};go('buckets');},
  hper(k){S.hp=Math.min(0,S.hp+ +k);render();},pietog(){S.pieOpen=!S.pieOpen;try{localStorage.setItem(OKEY,S.pieOpen?'1':'');}catch(e){}render();},
  budget(){const g={};goals().forEach(x=>g[x.k]=x);const n=catUse();S.bd={p:S.per,g,s:{},order:catList().map(c=>c.k).sort((a,b)=>!!g[b]-!!g[a]||(n[b]||0)-(n[a]||0))};go('budget');},
  bper(k){const e=goalsTyped();if(e)return fail(e);S.err='';S.bd.p=k;render();},goalsave:goalSave,

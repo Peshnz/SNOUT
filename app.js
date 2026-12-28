@@ -47,7 +47,7 @@ const store={mode:'loading',items:{},rev:0,
 };
 
 /* ---------- State ---------- */
-const S={view:'home',stack:[],per:'w',filter:'all',sort:'due',draft:null,err:'',confirm:false,busy:false,hp:0,pieOpen:false,sp:{ym:'',n:1,by:'cat'},tf:null,tx:null,un:null,up:{p:'all',ym:'',from:'',to:''},sheet:null,ncv:''};
+const S={view:'home',stack:[],per:'w',filter:'all',sort:'due',draft:null,err:'',confirm:false,busy:false,hp:0,pieOpen:false,sp:{ym:'',n:1,by:'cat'},tf:null,tx:null,pos:{},un:null,up:{p:'all',ym:'',from:'',to:''},sheet:null,ncv:''};
 try{const p=localStorage.getItem(PKEY);if(PER[p])S.per=p;S.pieOpen=localStorage.getItem(OKEY)==='1';}catch(e){}
 const live=()=>store.pays().filter(p=>!p.paused);
 const acct=id=>{const a=store.items[id];return a&&a.kind==='acct'?a:null;};
@@ -56,8 +56,8 @@ const acctName=p=>acct(p.acct)?.name||'No account';
 const yearly=p=>(+p.amount||0)*(FREQ[p.freq]?.y||0);
 const per=(p,k=S.per)=>yearly(p)/PER[k].y;
 const total=(L,k)=>L.reduce((s,p)=>s+per(p,k),0);
-function go(v){if(S.view==='home')S.sy=scrollY;S.stack.push(S.view);S.view=v;S.err='';S.confirm=false;S.ncv='';render();scrollTo(0,0);}
-function back(){S.restore=null;if(S.view==='import')S.imp=null;S.view=S.stack.pop()||'home';S.draft=null;S.err='';S.confirm=false;S.ncv='';render();scrollTo(0,S.view==='home'?S.sy||0:0);}
+function go(v){S.pos[S.view]=scrollY;S.stack.push(S.view);S.view=v;S.err='';S.confirm=false;S.ncv='';render();scrollTo(0,0);}
+function back(){S.restore=null;if(S.view==='import')S.imp=null;S.view=S.stack.pop()||'home';S.draft=null;S.err='';S.confirm=false;S.ncv='';render();scrollTo(0,S.pos[S.view]||0);}
 let toastT;function toast(m,undo){$layer.textContent='';const t=document.createElement('div');t.className='toast';t.textContent=m;if(undo){S.undo=undo;const b=document.createElement('button');b.textContent='Undo';b.dataset.act='undo';t.append(b);}$layer.append(t);clearTimeout(toastT);toastT=setTimeout(()=>t.remove(),undo?7000:2600);}
 
 /* ---------- Pieces ---------- */
@@ -582,8 +582,8 @@ function vIncome(){
  L.forEach(t=>{const g=G.get(t.key)||{k:t.key,n:nice(t.n),v:0,i:0,c:0};g.v-=t.a;g.c++;if(t.cat==='in')g.i-=t.a;G.set(t.key,g);});
  const A=[...G.values()].sort((a,b)=>b.v-a.v);
  return bar('Income')+`<div class="card sum"><div class="lbl" style="margin-top:0">${esc(rangeName(R))}</div><div class="big" style="margin-bottom:0">${money(incomeOf(L))}</div></div>
- <p class="hint" style="margin-bottom:12px">Tap Transfer on any money that came from your own accounts. It won't count as income.</p>
- ${A.length?A.map((g,i)=>`<div class="card"><div class="real" style="border:0;padding:0 0 10px"><span><b class="n" style="font:600 16px var(--body);white-space:normal;overflow-wrap:anywhere">${esc(g.n)}</b><br>${g.c===1?'1 time':g.c+' times'}</span><b>${money(g.v)}</b></div><div class="seg" role="group" aria-label="${esc(g.n)}">${[['in','Income'],['x','Transfer']].map(([k,n])=>`<button id="inc-${i}-${k}" data-act="incset" data-k="${k}|${esc(g.k)}" aria-pressed="${(g.i>0)===(k==='in')}">${n}</button>`).join('')}</div></div>`).join(''):'<div class="empty">No money in for this time.</div>'}`;
+ <p class="hint" style="margin-bottom:12px">Tap Transfer on any money that came from your own accounts. It won't count as income. Open the payments to change just one.</p>
+ ${A.length?A.map((g,i)=>{const on=S.isee===g.k,T=on?L.filter(t=>t.key===g.k):[];return `<div class="card"><div class="real" style="border:0;padding:0 0 10px"><span><b class="n" style="font:600 16px var(--body);white-space:normal;overflow-wrap:anywhere">${esc(g.n)}</b><button class="see" id="isee-${i}" data-act="isee" data-k="${esc(g.k)}" aria-expanded="${on}"><span>${g.c===1?'1 payment':g.c+' payments'}</span>${icon('fwd')}</button></span><b>${money(g.v)}</b></div>${on?`<div class="seen">${T.slice(0,100).map(t=>txRow(t).replace('<small>',`<small>${esc(acct(t.acct)?.name||'No account')} · `)).join('')}</div>`:''}<div class="seg" role="group" aria-label="${esc(g.n)}">${[['in','Income'],['x','Transfer']].map(([k,n])=>`<button id="inc-${i}-${k}" data-act="incset" data-k="${k}|${esc(g.k)}" aria-pressed="${(g.i>0)===(k==='in')}">${n}</button>`).join('')}</div></div>`;}).join(''):'<div class="empty">No money in for this time.</div>'}`;
 }
 /* One category: spent as the bar, its budget as the thin line under it, both on the same scale */
 function catRow(g,c,max){
@@ -970,7 +970,7 @@ const ACT={...FEEDS,
  asktx(){S.confirm='tx';render();},async deltx(){S.busy=true;for(const d of Object.values(store.items).filter(d=>d.kind==='tx'&&d.acct===S.draft.id))if(!await store.del(d.id))return fail('Could not remove them all. Try again.');S.busy=false;S.confirm=false;render();toast('Transactions removed');},
  oink(){const l=document.getElementById('logo');l.classList.remove('oink');void l.offsetWidth;l.classList.add('oink');toast('Oink!');},
  back,import(){S.imp={stage:'pick'};go('import');},impcancel(){S.imp={stage:'pick'};S.err='';render();scrollTo(0,0);},
- income(){go('income');},async incset(k){const i=k.indexOf('|');if(!await setRule(k.slice(i+1),{i:k.slice(0,i)}))toast('Could not save. This device may be out of space.');render();},
+ income(){S.isee='';go('income');},isee(k){S.isee=S.isee===k?'':k;render();},async incset(k){const i=k.indexOf('|');if(!await setRule(k.slice(i+1),{i:k.slice(0,i)}))toast('Could not save. This device may be out of space.');render();},
  prof(){sheet({prof:1});},async profset(k){S.sheet=null;S.bkt='';if(PROF[k]&&!await saveCfg({prof:k}))toast('Could not save. Try again.');render();},
  bkt(k){S.bkt=S.bkt===k?'':k;S.bsub='';render();},bsub(k){S.bsub=S.bsub===k?'':k;render();},bsave:bucketSave,
  buckets(){const q=pset(),i=q.inc?.a>0?String(+profIncome().toFixed(2)):'',m={};allCats().forEach(c=>m[c[0]]=bucketOf(c[0]));S.bk={inc:i,was:i,m,a:{...q.a}};go('buckets');},

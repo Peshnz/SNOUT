@@ -432,19 +432,29 @@ function vUnItem(x,i){
  const open=S.un.open===i&&!x.did,b=(k,n)=>`<button id="un-${i}-${k}" data-act="un${k}" data-k="${i}" aria-pressed="${x.did===k||(!x.did&&k==='pay')}">${n}</button>`,to=x.did==='move'&&acct(x.to)?.name;
  return `<div class="card"><button class="unh" id="un-open-${i}" data-act="unopen" data-k="${i}" aria-expanded="${open}"><span class="t"><b class="n">${esc(x.name)}</b><small>${FREQ[x.freq].n} · ${esc(acct(x.acct)?.name||'No account')}</small>${x.did?'':x.flags.map(f=>`<small class="flag">${esc(f)}</small>`).join('')+(x.on?'':'<small class="flag">Tap Payment to add it</small>')}</span><span class="v">${isNaN(amountOf(x.amount))?'?':money(amountOf(x.amount))}</span></button>${L.length?seeBtn(sk,'r'+i,L.length,L[0].day)+seeList(sk,L):''}
  ${open?`<div class="edit"><label class="f"><span class="lbl">Name</span><input class="t-in" id="un-name" data-i="${i}" data-f="name" maxlength="60" autocomplete="off" value="${esc(x.name)}"></label><label class="f"><span class="lbl">Amount</span><span class="amt">$<input id="un-amount" data-i="${i}" data-f="amount" inputmode="decimal" autocomplete="off" value="${esc(x.amount)}"></span></label><label class="f"><span class="lbl">How often</span><select class="t-in" id="un-freq" data-i="${i}" data-f="freq">${Object.entries(FREQ).map(([k,f])=>`<option value="${k}" ${k===x.freq?'selected':''}>${f.n}</option>`).join('')}</select></label><button class="lnk" data-act="unone" data-k="${i}">It's not a regular payment</button></div>`:''}
- <div class="seg" role="group" aria-label="${esc(x.name)}">${b('pay',x.did==='pay'?'Payment ✓':'Payment')}${b('move',to?'To '+esc(to):'Transfer')}</div>${x.did==='one'?'<p class="hint" style="margin-top:8px">Left as not regular.</p>':''}
- ${x.did&&x.did!=='move'&&!x.cat?`<div style="margin-top:8px">${catBtn('catwho',x.key,(cfg().rules||[]).find(q=>q.k===x.key)?.c)}</div>`:''}</div>`;
+ <div class="seg" role="group" aria-label="${esc(x.name)}">${b('pay',x.did==='pay'?'Payment ✓':'Payment')}${b('move',to?'To '+esc(to):'Transfer')}${b('of','One-off')}${b('ig','Ignore')}</div>${x.did==='of'||x.did==='ig'?`<p class="hint" style="margin-top:8px">${x.did==='ig'?'Left out of everything.':'Counts now, but not in your averages.'}</p>`:''}${x.did==='one'?'<p class="hint" style="margin-top:8px">Left as not regular.</p>':''}
+ ${x.did&&x.did!=='move'&&x.did!=='ig'&&!x.cat?`<div style="margin-top:8px">${catBtn('catwho',x.key,(cfg().rules||[]).find(q=>q.k===x.key)?.c)}</div>`:''}</div>`;
 }
 function vSort(){
  const u=S.un||(S.un={items:toAsk(),open:-1}),V=unShown(),G=loose(u.items,inUp()),left=V.filter(x=>!x.did&&x.on).length,any=u.items.length||unsorted().length,max=u.max||40,sel=ticked();
- return bar('Unsorted')+`${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}${any?upBar():''}${V.length?`<div class="sec" style="margin-top:0"><h2>Look regular</h2></div><p class="hint" style="margin-bottom:12px">These are set as payments. Tap Transfer on any that go to another of your accounts, then save the rest.</p>${V.map(x=>vUnItem(x,u.items.indexOf(x))).join('')}`:''}
- ${G.length?`<div class="sec"><h2>What are these for?</h2></div><p class="hint" style="margin-bottom:12px">Answer once and SNOUT remembers. To do several at once, tick them and choose one category.</p>${G.slice(0,max).map((g,i)=>`<div class="card"><div class="real" style="border:0;padding:0 0 10px;align-items:center"><label class="ck"><input type="checkbox" id="tk-${i}" data-tick="${esc(g.k)}" ${u.sel?.has(g.k)?'checked':''} aria-label="Tick ${esc(g.n)}"></label><span style="flex:1"><b class="n" style="font:600 16px var(--body);white-space:normal;overflow-wrap:anywhere">${esc(g.n)}</b>${seeBtn('g|'+g.k,'g'+i,g.c,g.d)}</span><b>${money(g.v)}</b></div>${S.un.see==='g|'+g.k?seeList('g|'+g.k,unsorted().filter(t=>t.key===g.k&&inUp()(t.day))):''}<div class="seg" role="group" aria-label="${esc(g.n)}"><button id="py-${i}" data-act="catwho" data-k="${esc(g.k)}" aria-pressed="true">Payment</button><button id="mv-${i}" data-act="movewho" data-k="${esc(g.k)}" aria-pressed="false">Transfer</button></div><div style="margin-top:8px">${catBtn('catwho',g.k,'','Choose a category')}</div></div>`).join('')}${G.length>max?`<button class="btn" data-act="unmore">Show ${Math.min(40,G.length-max)} more of ${G.length-max}</button>`:''}`:''}
+ return bar('Unsorted')+`${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}${any?upBar():''}${V.length?`<div class="sec" style="margin-top:0"><h2>Look regular</h2></div><p class="hint" style="margin-bottom:12px">These are set as payments. Change any that aren't, then save the rest.</p>${V.map(x=>vUnItem(x,u.items.indexOf(x))).join('')}`:''}
+ ${G.length?`<div class="sec"><h2>What are these for?</h2></div><p class="hint" style="margin-bottom:12px">Answer once and SNOUT remembers. To do several at once, tick them and choose one category.</p>${G.slice(0,max).map((g,i)=>`<div class="card"><div class="real" style="border:0;padding:0 0 10px;align-items:center"><label class="ck"><input type="checkbox" id="tk-${i}" data-tick="${esc(g.k)}" ${u.sel?.has(g.k)?'checked':''} aria-label="Tick ${esc(g.n)}"></label><span style="flex:1"><b class="n" style="font:600 16px var(--body);white-space:normal;overflow-wrap:anywhere">${esc(g.n)}</b>${seeBtn('g|'+g.k,'g'+i,g.c,g.d)}</span><b>${money(g.v)}</b></div>${S.un.see==='g|'+g.k?seeList('g|'+g.k,unsorted().filter(t=>t.key===g.k&&inUp()(t.day))):''}<div class="seg" role="group" aria-label="${esc(g.n)}">${(of=>`<button id="py-${i}" data-act="${of?'norm':'catwho'}" data-k="${esc(g.k)}" aria-pressed="${!of}">Payment</button><button id="mv-${i}" data-act="movewho" data-k="${esc(g.k)}" aria-pressed="false">Transfer</button><button id="of-${i}" data-act="oneoff" data-k="${esc(g.k)}" aria-pressed="${of}">One-off</button>`)(looseTx(g.k).every(t=>t.s==='of'))}<button id="ig-${i}" data-act="ignore" data-k="${esc(g.k)}" aria-pressed="false">Ignore</button></div><div style="margin-top:8px">${catBtn('catwho',g.k,'','Choose a category')}</div></div>`).join('')}${G.length>max?`<button class="btn" data-act="unmore">Show ${Math.min(40,G.length-max)} more of ${G.length-max}</button>`:''}`:''}
  ${V.length||G.length?'':any?'<div class="empty"><b>Nothing here</b>Nothing to sort in this time.</div>':'<div class="empty"><b>All sorted</b>Nothing left to check.</div>'}${sel.length?dock(`Choose category for ${sel.length}`,'cattick'):left?dock(`Save ${plural(left,'payment')}`,'unall'):dock('Done','undone')}`;
 }
+/* Mark payments as one-off or ignored ('' for normal). Hands back how they were, so it can be undone. */
+async function setFlag(M){
+ const was=new Map(),docs=new Map();
+ for(const [i,v] of M){const t=book().find(x=>x.i===i);if(!t)continue;was.set(i,t.s||'');docs.set(t.doc,1);}
+ for(const id of docs.keys()){const d=store.items[id];if(!await store.put({...d,tx:d.tx.map(t=>{if(!was.has(t.i))return t;const {s:_,...n}=t,v=M.get(t.i);return v?{...n,s:v}:n;})}))return null;}
+ return was;
+}
+const flagAll=(L,v)=>setFlag(new Map(L.map(t=>[t.i,v])));
+const looseTx=k=>{const f=inUp();return unsorted().filter(t=>t.key===k&&f(t.day));};
 /* Undo whatever was chosen for a row, so the other button can take over */
 async function unClear(x){
  if(x.did==='pay'&&store.items[x.pid]&&!await store.del(x.pid))return false;
  if(x.did==='move'&&!await saveLinks([],l=>sameLink(l,x.link)))return false;
+ if((x.did==='of'||x.did==='ig')&&x.was&&!await setFlag(x.was))return false;
  x.did='';return true;
 }
 async function unPay(x){
@@ -497,7 +507,7 @@ async function sameSave(){
  undo?toast(`${plural(keys.length,'more')} sorted as ${catName(o.cat)}`.replace('mores','more'),undo):toast('Could not save. This device may be out of space.');
 }
 async function undoSort(){
- const u=S.undo;S.undo=null;$layer.textContent='';if(!u)return;if(u.items){const now=store.items;store.items=u.items;store.rev++;const ok=store.local();if(!ok){store.items=now;store.rev++;}render();return toast(ok?'Everything is back':'Could not undo.');}
+ const u=S.undo;S.undo=null;$layer.textContent='';if(!u)return;if(u.flags){const ok=await setFlag(u.flags);render();return toast(ok?'Undone':'Could not undo. Try again.');}if(u.items){const now=store.items;store.items=u.items;store.rev++;const ok=store.local();if(!ok){store.items=now;store.rev++;}render();return toast(ok?'Everything is back':'Could not undo.');}
  const K=new Set(u.keys);S.sheet=null;
  const ok=await saveCfg({rules:[...(cfg().rules||[]).filter(q=>!K.has(q.k)),...u.old]});render();toast(ok?'Undone':'Could not undo. Try again.');
 }
@@ -991,6 +1001,13 @@ const ACT={...FEEDS,
  async unpay(k){const x=S.un.items[k];S.un.open=-1;if(x.did==='pay'?await unClear(x):await unPay(x))render();},
  async unall(){for(const x of unShown())if(!x.did&&x.on&&!await unPay(x))return;S.un.open=-1;render();toast('Payments added');},
  async unone(k){const x=S.un.items[k];if(await unClear(x)&&await saveCfg({no:[...new Set([...(cfg().no||[]),x.key+(x.fix?'|'+(+x.orig):'')])]})){x.did='one';S.un.open=-1;}render();},
+ async unof(k){return ACT.unflag(k,'of');},async unig(k){return ACT.unflag(k,'ig');},
+ async unflag(k,v){
+  const x=S.un.items[k],no=()=>toast('Could not save. This device may be out of space.');S.un.open=-1;if(x.did===v){if(!await unClear(x))no();return render();}
+  if(!await unClear(x))return no();const w=await flagAll(itemTx(x).filter(t=>t.on),v);if(!w)return no();x.was=w;x.did=v;render();},
+ async oneoff(k){if(!await flagAll(looseTx(k),'of'))toast('Could not save. This device may be out of space.');render();},
+ async norm(k){if(!await flagAll(looseTx(k),''))toast('Could not save. This device may be out of space.');render();},
+ async ignore(k){const L=looseTx(k),w=await flagAll(L,'ig');render();w?toast(`${plural(L.length,'payment')} ignored`,{flags:w}):toast('Could not save. This device may be out of space.');},
  unmove(k){const x=S.un.items[k];sheet({item:x,name:`${x.name}, ${money(x.amount)}`,from:[x.acct]});},
  movewho(k){const L=unsorted().filter(t=>t.key===k),F=linksFor(L);sheet({links:F,name:nice(L[0].n),from:F.length===1?[F[0].f]:[]});},
  movepay(){const p=store.items[S.draft.id],L=book().filter(t=>t.reg?.id===p.id),F=linksFor(L,p.fix?p.amount:0);if(!F.length)F.push({k:p.key||payee(p.name),f:p.acct,a:p.fix?p.amount:0});sheet({links:F,pay:p.id,name:p.name,from:F.length===1?[F[0].f]:[]});},

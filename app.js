@@ -56,8 +56,8 @@ const acctName=p=>acct(p.acct)?.name||'No account';
 const yearly=p=>(+p.amount||0)*(FREQ[p.freq]?.y||0);
 const per=(p,k=S.per)=>yearly(p)/PER[k].y;
 const total=(L,k)=>L.reduce((s,p)=>s+per(p,k),0);
-function go(v){S.stack.push(S.view);S.view=v;S.err='';S.confirm=false;S.ncv='';render();scrollTo(0,0);}
-function back(){S.restore=null;if(S.view==='import')S.imp=null;S.view=S.stack.pop()||'home';S.draft=null;S.err='';S.confirm=false;S.ncv='';render();scrollTo(0,0);}
+function go(v){if(S.view==='home')S.sy=scrollY;S.stack.push(S.view);S.view=v;S.err='';S.confirm=false;S.ncv='';render();scrollTo(0,0);}
+function back(){S.restore=null;if(S.view==='import')S.imp=null;S.view=S.stack.pop()||'home';S.draft=null;S.err='';S.confirm=false;S.ncv='';render();scrollTo(0,S.view==='home'?S.sy||0:0);}
 let toastT;function toast(m,undo){$layer.textContent='';const t=document.createElement('div');t.className='toast';t.textContent=m;if(undo){S.undo=undo;const b=document.createElement('button');b.textContent='Undo';b.dataset.act='undo';t.append(b);}$layer.append(t);clearTimeout(toastT);toastT=setTimeout(()=>t.remove(),undo?7000:2600);}
 
 /* ---------- Pieces ---------- */
@@ -617,6 +617,8 @@ function bucketSum(L){
  });
  return out;
 }
+/* The payments behind one line in a bucket */
+const subTx=k=>{const A=pset().a||{},on=id=>!!acct(id)&&PROF[profK()].B.some(b=>b[0]===A[id]);return inRange(homeRange()).filter(t=>k[0]==='@'?t.cat==='x'&&t.other===k.slice(1)&&A[t.acct]!==A[t.other]:t.ct&&t.cat===k&&!on(t.acct));};
 function bucketData(L){
  const now=bucketSum(L),l=lately(),was=l&&bucketSum(l.L),f=l?365/PER[S.per].y/l.days:0,inc=profIncome();
  return PROF[profK()].B.map(([k,n,pct,d],i)=>{
@@ -627,7 +629,7 @@ function bucketData(L){
 function bucketList(D){
  const inc=profIncome(),own=pset().inc?.a>0,max=Math.max(1,...D.map(g=>Math.max(g.v,g.b))),open=S.bkt;
  return `<div class="goals"><p class="hint" style="margin:4px 0">${inc>0?`The thin line is each bucket's share of ${own?'your':'average'} income, ${money(inc)} a ${S.per==='f'?'fortnight':PER[S.per].each}.`:'Buckets get their budget from your average income. Import the account your pay goes into, or type your income under Edit buckets.'}</p>${D.map(g=>{const on=open===g.k,row=catRow({...g,c:0},g.c,max).replace('data-act="hcat"',`data-act="bkt" id="bkt-${g.k}" aria-expanded="${on}"`).replace(`<span>${esc(g.n)}</span>`,`<span class="bn">${esc(g.n)} <small style="display:inline;font-weight:400">${g.pct}%</small>${icon('fwd')}</span>`);
-  return row+(on?`<div class="subs"><p class="hint">${g.d}</p>${g.sub.length?g.sub.map(o=>o.k[0]==='@'?catRow(o,g.c,max).replace('<button class="row acc" data-act="hcat"','<div class="row acc"').replace(/<\/button>$/,'</div>'):catRow(o,g.c,max)).join(''):'<p class="hint">Nothing here yet.</p>'}</div>`:'');}).join('')}</div>`;
+  return row+(on?`<div class="subs"><p class="hint">${g.d}</p>${g.sub.length?g.sub.map(o=>{const show=S.bsub===o.k,L=show?subTx(o.k):[];return catRow(o,g.c,max).replace('data-act="hcat"',`data-act="bsub" aria-expanded="${show}"`).replace(`<span>${esc(o.n)}`,`<span class="bn">${esc(o.n)}${icon('fwd')}`)+(show?`<div class="seen">${L.length?L.slice(0,50).map(t=>txRow(t)).join(''):'<p class="hint" style="padding:10px 0">No payments in this time.</p>'}${L.length>50?`<p class="hint">Showing the latest 50 of ${L.length}.</p>`:''}</div>`:'');}).join(''):'<p class="hint">Nothing here yet.</p>'}</div>`:'');}).join('')}</div>`;
 }
 const profBtn=()=>`<button class="chip pbtn" id="prof" data-act="prof" aria-haspopup="dialog">${PROF[profK()].n}${icon('fwd')}</button>`;
 function drawProf(){
@@ -970,7 +972,7 @@ const ACT={...FEEDS,
  back,import(){S.imp={stage:'pick'};go('import');},impcancel(){S.imp={stage:'pick'};S.err='';render();scrollTo(0,0);},
  income(){go('income');},async incset(k){const i=k.indexOf('|');if(!await setRule(k.slice(i+1),{i:k.slice(0,i)}))toast('Could not save. This device may be out of space.');render();},
  prof(){sheet({prof:1});},async profset(k){S.sheet=null;S.bkt='';if(PROF[k]&&!await saveCfg({prof:k}))toast('Could not save. Try again.');render();},
- bkt(k){S.bkt=S.bkt===k?'':k;render();},bsave:bucketSave,
+ bkt(k){S.bkt=S.bkt===k?'':k;S.bsub='';render();},bsub(k){S.bsub=S.bsub===k?'':k;render();},bsave:bucketSave,
  buckets(){const q=pset(),i=q.inc?.a>0?String(+profIncome().toFixed(2)):'',m={};allCats().forEach(c=>m[c[0]]=bucketOf(c[0]));S.bk={inc:i,was:i,m,a:{...q.a}};go('buckets');},
  hper(k){S.hp=Math.min(0,S.hp+ +k);render();},pietog(){S.pieOpen=!S.pieOpen;try{localStorage.setItem(OKEY,S.pieOpen?'1':'');}catch(e){}render();},
  hcat(k){S.tf={t:'cat',k,q:'',max:100,title:catName(k)||'Not sorted',r:homeRange()};go('txs');},

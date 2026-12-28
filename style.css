@@ -125,6 +125,6 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--accent);font-weight:60
 .bl{display:block;height:3px;border-radius:2px;margin-top:3px;background:var(--fg)}.bl.over{background:var(--danger)}
 a.btn{text-decoration:none;color:inherit}.code{font:500 14px/1.5 var(--mono);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;overflow-wrap:anywhere;margin:0 0 10px;user-select:all}
 .boxt{display:flex;align-items:center;justify-content:space-between;gap:10px}.pbtn{display:flex;align-items:center;gap:8px;font-weight:600}.pbtn svg{width:12px;height:12px;transform:rotate(90deg);color:var(--muted)}
-.bn svg{display:inline-block;width:11px;height:11px;margin-left:6px;color:var(--muted);transform:rotate(90deg)}[aria-expanded=true]>.top .bn svg{transform:rotate(-90deg)}
+.bn svg{flex:none;display:inline-block;width:11px;height:11px;margin-left:6px;color:var(--muted);transform:rotate(90deg)}[aria-expanded=true]>.top .bn svg{transform:rotate(-90deg)}
 .subs{border-left:2px solid var(--line);padding:8px 0 8px 14px;margin-bottom:6px;border-bottom:0}.subs .row .top{font-weight:400}.subs .hint{padding-bottom:4px}
 .bsel{width:auto;max-width:56%;flex:none;font-size:15px}

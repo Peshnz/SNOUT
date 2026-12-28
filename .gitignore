@@ -1,3 +1,9 @@
 # Never commit your own money data
 *.csv
 snout-backup-*.json
+
+# Never commit bank feed tokens
+.dev.vars
+.env
+node_modules/
+.wrangler/

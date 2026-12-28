@@ -7,7 +7,7 @@ const KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup
 const FREQ={w1:{n:'Weekly',d:7,y:52},w2:{n:'2 weekly',d:14,y:26},w4:{n:'4 weekly',d:28,y:13},m1:{n:'Monthly',m:1,y:12},m2:{n:'2 monthly',m:2,y:6},m3:{n:'3 monthly',m:3,y:4},m6:{n:'6 monthly',m:6,y:2},y1:{n:'Yearly',m:12,y:1}};
 /* Views the summary can switch between */
 const PER={w:{n:'Weekly',y:52,each:'week',next:'7 days',d:7},f:{n:'2 weekly',y:26,each:'2 weeks',next:'14 days',d:14},m:{n:'Monthly',y:12,each:'month',next:'month',m:1},y:{n:'Yearly',y:1,each:'year',next:'12 months',m:12}};
-const ICON={gear:'<path d="M10.3 5.2L10.5 2.5L13.5 2.5L13.7 5.2L15.6 6.0L17.6 4.2L19.8 6.4L18.0 8.4L18.8 10.3L21.5 10.5L21.5 13.5L18.8 13.7L18.0 15.6L19.8 17.6L17.6 19.8L15.6 18.0L13.7 18.8L13.5 21.5L10.5 21.5L10.3 18.8L8.4 18.0L6.4 19.8L4.2 17.6L6.0 15.6L5.2 13.7L2.5 13.5L2.5 10.5L5.2 10.3L6.0 8.4L4.2 6.4L6.4 4.2L8.4 6.0z"/><circle cx="12" cy="12" r="2.800"/>',bin:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',cal:'<path d="M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3 10h18M8 3v4M16 3v4"/>',star:'<path d="M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900-4.300-4.100 5.900-.8z"/>',back:'<path d="M15 5l-7 7 7 7"/>',list:'<circle cx="9" cy="12" r="6"/><path d="M9 9.500v5M18 8l4 4-4 4M17 12h5"/>',fwd:'<path d="M9 5l7 7-7 7"/>',sort:'<path d="M4 7h11M4 12h8M4 17h5M18 6v12M15 15l3 3 3-3"/>',pie:'<circle cx="12" cy="12" r="9"/><path d="M12 3v9l7 5.500"/>',safe:'<path d="M12 3v11M8 10l4 4 4-4M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',pdf:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 11v6M9.500 14.500L12 17l2.500-2.500"/>',card:'<path d="M4 12.500C4 9 7.500 7 11.500 7c1.500 0 2.800.2 4 .7L18.500 5.500V9.500c.8.7 1.300 1.400 1.600 2.200H22v4h-2.200c-.5.9-1.200 1.600-2.100 2.100V20.500h-3v-1.700c-1.900.3-3.800.3-5.700 0v1.700H6v-3c-1.300-1.200-2-2.900-2-5zM9.500 10.300q2-.6 4 0M16.500 12h.01M4 12.500C2.500 12.500 2 11.500 2 10.500"/>'};
+const ICON={feed:'<path d="M4 10l8-6 8 6zM6 10v8M10 10v8M14 10v8M18 10v8M4 20h16"/>',gear:'<path d="M10.3 5.2L10.5 2.5L13.5 2.5L13.7 5.2L15.6 6.0L17.6 4.2L19.8 6.4L18.0 8.4L18.8 10.3L21.5 10.5L21.5 13.5L18.8 13.7L18.0 15.6L19.8 17.6L17.6 19.8L15.6 18.0L13.7 18.8L13.5 21.5L10.5 21.5L10.3 18.8L8.4 18.0L6.4 19.8L4.2 17.6L6.0 15.6L5.2 13.7L2.5 13.5L2.5 10.5L5.2 10.3L6.0 8.4L4.2 6.4L6.4 4.2L8.4 6.0z"/><circle cx="12" cy="12" r="2.800"/>',bin:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',cal:'<path d="M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3 10h18M8 3v4M16 3v4"/>',star:'<path d="M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900-4.300-4.100 5.900-.8z"/>',back:'<path d="M15 5l-7 7 7 7"/>',list:'<circle cx="9" cy="12" r="6"/><path d="M9 9.500v5M18 8l4 4-4 4M17 12h5"/>',fwd:'<path d="M9 5l7 7-7 7"/>',sort:'<path d="M4 7h11M4 12h8M4 17h5M18 6v12M15 15l3 3 3-3"/>',pie:'<circle cx="12" cy="12" r="9"/><path d="M12 3v9l7 5.500"/>',safe:'<path d="M12 3v11M8 10l4 4 4-4M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',pdf:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 11v6M9.500 14.500L12 17l2.500-2.500"/>',card:'<path d="M4 12.500C4 9 7.500 7 11.500 7c1.500 0 2.800.2 4 .7L18.500 5.500V9.500c.8.7 1.300 1.400 1.600 2.200H22v4h-2.200c-.5.9-1.200 1.600-2.100 2.100V20.500h-3v-1.700c-1.900.3-3.800.3-5.700 0v1.700H6v-3c-1.300-1.200-2-2.900-2-5zM9.500 10.300q2-.6 4 0M16.500 12h.01M4 12.500C2.500 12.500 2 11.500 2 10.500"/>'};
 const icon=k=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nf=new Intl.NumberFormat('en-NZ',{style:'currency',currency:'NZD',currencyDisplay:'narrowSymbol'});
@@ -261,6 +261,7 @@ function vFile(f,i){
  return `<div class="card">${r.tx.length?`<div class="real" style="border:0;padding:0 0 12px"><span><b class="n">${nw.length?plural(nw.length,'new transaction'):'Nothing new'}</b><br>${d(D[0])} to ${d(D.at(-1))}</span><span style="text-align:right"><b>${money(sumA(nw.filter(t=>t.a>0)))}</b><br>out</span></div>`:'<p class="err">SNOUT can\'t tell which columns to use. Pick them below.</p>'}
  ${A.length?`<select class="t-in" id="csv-acct-${i}" data-q="${i}" data-c="acct" aria-label="Which account is ${esc(f.name)}?"><option value="">Which account is this?</option>${A.map(a=>`<option value="${esc(a.id)}" ${f.acct===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}<option value="new" ${f.acct==='new'?'selected':''}>+ New account</option></select>`:''}
  ${f.acct==='new'?`<input class="t-in" style="margin-top:8px" id="csv-new-${i}" data-q="${i}" data-c="newAcct" maxlength="40" placeholder="Name this account, e.g. Everyday" aria-label="Account name" autocomplete="off" value="${esc(f.newAcct)}">`:''}
+ ${acct(f.acct)?.feed?'<p class="err" style="margin:10px 0 0">This account has a live feed. Importing a file as well can count payments twice.</p>':''}
  <button class="lnk" data-act="fopen" data-k="${i}" aria-expanded="${open}">${open?'Hide details':'Looks wrong?'}</button>
  ${open?`<p class="hint" style="overflow-wrap:anywhere">${esc(f.name)}${r.bad?`<br>${plural(r.bad,'line')} couldn't be read`:''}</p>${r.tx.slice(0,3).map(t=>txRow(t,1)).join('')}
  ${acct(f.acct)?.card==null?`<div class="f" style="margin-top:14px"><span class="lbl">What kind?</span><div class="seg" role="group">${[[0,'Bank account'],[1,'Credit card']].map(([k,n])=>`<button id="csvcard-${i}-${k}" data-act="csvcard" data-k="${i}|${k}" aria-pressed="${!!k===!!csvCard(f)}">${n}</button>`).join('')}</div></div>`:''}
@@ -271,6 +272,13 @@ function vCsv(m){
  const n=m.q.reduce((s,f)=>s+fresh(csvTx(f).tx,acct(f.acct)?f.acct:'').length,0);
  return bar(m.q.length>1?`${m.q.length} files`:'Import')+`${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}${m.q.map(vFile).join('')}
  <button class="btn" style="margin-top:18px" data-act="impcancel">Choose different files</button>${dock(n?`Import ${plural(n,'transaction')}`:'Finish','csvsave')}`;
+}
+async function addTx(id,L){
+ const by={};L.forEach(t=>(by[t.d.slice(0,7)]??=[]).push(t));
+ for(const ym in by){let left=by[ym].map(t=>({...t,i:uid()}));
+  for(let n=1;left.length;n++){const did=`m-${id}-${ym}-${n}`,old=store.items[did]?.tx||[],room=800-old.length;if(room<=0)continue;
+   if(!await store.put({id:did,kind:'tx',acct:id,ym,tx:[...old,...left.slice(0,room)]}))return false;left=left.slice(room);}}
+ return true;
 }
 async function csvSave(){
  const m=S.imp,bad='Could not save everything. This device may be out of space. Anything saved already will be skipped if you import again.';let added=0;
@@ -283,10 +291,7 @@ async function csvSave(){
   let a=acct(f.acct);
   if(!a){const nm=f.newAcct.trim();a=sameName(nm)||{...newAcct(nm),card:!!f.card};}
   if(!acct(a.id)||a.card==null||(f.ref&&!a.refs?.includes(f.ref))){a={...a,card:!!(a.card??(f.card||isCard(a)))};if(f.ref)a.refs=[...new Set([...(a.refs||[]),f.ref])];if(!await store.put(a))return fail(bad);}
-  f.acct=a.id;const L=fresh(csvTx(f).tx,a.id),by={};L.forEach(t=>(by[t.d.slice(0,7)]??=[]).push(t));
-  for(const ym in by){let left=by[ym].map(t=>({...t,i:uid()}));
-   for(let n=1;left.length;n++){const did=`m-${a.id}-${ym}-${n}`,old=store.items[did]?.tx||[],room=800-old.length;if(room<=0)continue;
-    if(!await store.put({id:did,kind:'tx',acct:a.id,ym,tx:[...old,...left.slice(0,room)]}))return fail(bad);left=left.slice(room);}}
+  f.acct=a.id;const L=fresh(csvTx(f).tx,a.id);if(!await addTx(a.id,L))return fail(bad);
   added+=L.length;
  }
  S.busy=false;S.sp.ym='';const n=matched()-was;
@@ -683,9 +688,9 @@ function clean(I){
  const out=Object.create(null),str=(v,n=80)=>typeof v==='string'?v.slice(0,n):'',how=v=>Object.hasOwn(HOW,v)?v:'',day=d=>!isNaN(parse(d));
  for(const x of Object.values(I)){
   const id=str(x?.id,120);if(!/^[\w-]+$/.test(id)||id==='__proto__')continue;
-  if(x.kind==='acct'&&str(x.name))out[id]={id,kind:'acct',name:str(x.name,40),color:(+x.color||0)%6,...(typeof x.card==='boolean'&&{card:x.card}),...(Array.isArray(x.refs)&&{refs:x.refs.filter(v=>/^\d{4,5}$/.test(v)).slice(0,20)})};
+  if(x.kind==='acct'&&str(x.name))out[id]={id,kind:'acct',name:str(x.name,40),color:(+x.color||0)%6,...(typeof x.card==='boolean'&&{card:x.card}),...(str(x.feed)&&day(x.feedFrom)&&{feed:str(x.feed),feedFrom:x.feedFrom,...(day(x.feedTo)&&{feedTo:x.feedTo})}),...(Array.isArray(x.refs)&&{refs:x.refs.filter(v=>/^\d{4,5}$/.test(v)).slice(0,20)})};
   else if(x.kind==='pay'&&str(x.name)&&+x.amount>0&&Object.hasOwn(FREQ,x.freq)&&day(x.date))out[id]={id,kind:'pay',name:str(x.name,60),amount:+x.amount,freq:x.freq,date:x.date,acct:str(x.acct),paused:!!x.paused,how:how(x.how),cat:str(x.cat),key:str(x.key),fix:!!x.fix,...(x.ok&&{ok:1})};
-  else if(x.kind==='tx'&&Array.isArray(x.tx))out[id]={id,kind:'tx',acct:str(x.acct),ym:str(x.ym,7),tx:x.tx.filter(t=>t&&day(t.d)&&Number.isFinite(t.a)&&str(t.n)&&str(t.i)).map(t=>{const o={i:str(t.i),d:t.d,a:t.a,n:str(t.n),h:how(t.h)};if(str(t.y))o.y=str(t.y);if(str(t.c))o.c=str(t.c);if(how(t.o))o.o=t.o;if(t.r)o.r=1;if(t.one)o.one=1;if(str(t.to))o.to=str(t.to);return o;})};
+  else if(x.kind==='tx'&&Array.isArray(x.tx))out[id]={id,kind:'tx',acct:str(x.acct),ym:str(x.ym,7),tx:x.tx.filter(t=>t&&day(t.d)&&Number.isFinite(t.a)&&str(t.n)&&str(t.i)).map(t=>{const o={i:str(t.i),d:t.d,a:t.a,n:str(t.n),h:how(t.h)};if(str(t.y))o.y=str(t.y);if(str(t.c))o.c=str(t.c);if(how(t.o))o.o=t.o;if(t.r)o.r=1;if(t.one)o.one=1;if(str(t.to))o.to=str(t.to);if(str(t.f))o.f=str(t.f);return o;})};
   else if(x.kind==='cfg'&&id==='cfg')out.cfg={id,kind:'cfg',cats:(Array.isArray(x.cats)?x.cats:[]).filter(c=>str(c?.k)&&str(c.n)).map(c=>({k:str(c.k),n:str(c.n,30)})),rules:(Array.isArray(x.rules)?x.rules:[]).filter(q=>str(q?.k)).map(q=>({k:str(q.k),...(str(q.c)&&{c:str(q.c)}),...(how(q.h)&&{h:q.h}),...(['in','x'].includes(q.i)&&{i:q.i})})),fav:(Array.isArray(x.fav)?x.fav:[]).filter(v=>str(v)),csort:x.csort==='az'?'az':'n',ssort:['c','az'].includes(x.ssort)?x.ssort:'v',goals:(Array.isArray(x.goals)?x.goals:[]).filter(g=>str(g?.k)&&+g.a>0&&Object.hasOwn(PER,g.p)).map(g=>({k:str(g.k),a:+g.a,p:g.p})),links:(Array.isArray(x.links)?x.links:[]).filter(l=>str(l?.k)&&str(l.f)&&str(l.to)).map(l=>({k:str(l.k),f:str(l.f),a:+l.a||0,to:str(l.to)})),no:(Array.isArray(x.no)?x.no:[]).filter(v=>typeof v==='string')};
  }
  return {...out};
@@ -700,6 +705,115 @@ function doRestore(){
  if(!store.local()){store.items=old;store.rev++;S.restore=null;return fail("That backup doesn't fit in this browser's storage. Nothing was changed.");}
  store.keepSafe();S.restore=null;S.sp.ym='';back();toast('Backup restored');
 }
+/* ---------- Live feeds: read from Akahu through your own private relay (see /feed) ---------- */
+const FKEY='snout.feed',DEPLOY='https://deploy.workers.cloudflare.com/?url=https://github.com/Peshnz/SNOUT/tree/main/feed';
+let feed={};try{feed=JSON.parse(localStorage.getItem(FKEY)||'{}')||{};}catch(e){}
+const saveFeed=p=>{feed={...feed,...p};try{localStorage.setItem(FKEY,JSON.stringify(feed));return true;}catch(e){return false;}};
+const fed=()=>store.accts().filter(a=>a.feed);
+const FERR={code:"The connection code doesn't match. Copy it into Cloudflare again as SNOUT_CODE.",setup:'The relay is missing one of its three values. Check them in Cloudflare.','akahu-token':"Akahu didn't accept the tokens. Check them in Cloudflare.",akahu:"Akahu isn't answering right now. Try again soon."};
+async function relay(path,method='GET'){
+ let q;try{q=await fetch(feed.url+path,{method,headers:{Authorization:'Bearer '+feed.code},cache:'no-store'});}catch(e){throw {say:"Couldn't reach your relay. Check the address and your connection."};}
+ let j=null;try{j=await q.json();}catch(e){}
+ if(!q.ok||!j)throw {say:FERR[j?.error]||"That address isn't answering like a SNOUT relay. Check it's right.",code:j?.error};
+ return j;
+}
+const nzDay=t=>{const d=new Date(t);return isNaN(d)?'':d.toLocaleDateString('en-CA',{timeZone:'Pacific/Auckland'});};
+const FHOW={'DIRECT DEBIT':'dd','STANDING ORDER':'ap',ATM:'ca',EFTPOS:'dc',PAYMENT:'bp',TRANSFER:'bp','CREDIT CARD':'cc'};
+/* One Akahu transaction in SNOUT's shape: money out is positive */
+function feedTx(t,card){
+ const d=nzDay(t.date),a=Math.round(-t.amount*100)/100,text=String(t.text||''),n=mask(String(t.who||text||'Unknown')).replace(/\s+/g,' ').trim().slice(0,60);
+ if(!d||!Number.isFinite(a)||!a||!n)return null;
+ const o={d,a,n,h:card?'cc':FHOW[t.type]||'',f:String(t.id)};
+ if(a<0&&(/refund|revers/i.test(text)||(card&&!/payment|thank you|transfer|direct debit|autopay|\bpmt\b/i.test(t.type+' '+text))))o.r=1;
+ return o;
+}
+let syncing=false;
+async function feedSync(ask){
+ if(syncing||!feed.url||!fed().length)return 0;syncing=true;
+ try{
+  let old=false;if(ask){try{await relay('/refresh','POST');await new Promise(r=>setTimeout(r,8000));}catch(e){if(e.code!=='akahu')throw e;old=true;}}
+  /* Look back 10 days each time, since banks can post payments late */
+  const since=a=>a.feedTo?Math.max(parse(a.feedFrom),parse(a.feedTo)-10*DAY):parse(a.feedFrom);
+  const start=new Date(Math.min(...fed().map(since))-DAY).toISOString(),all=[];let cur=null,n=0;
+  do{const j=await relay('/transactions?start='+encodeURIComponent(start)+(cur?'&cursor='+encodeURIComponent(cur):''));all.push(...j.items);cur=j.next;}while(cur&&++n<200);
+  /* Banks moving to official open banking give the account a new id */
+  for(const a of fed()){const m=all.find(t=>t.acctWas&&t.acctWas===a.feed);if(m&&!await store.put({...a,feed:m.acct}))throw {say:'Could not save. This device may be out of space.'};}
+  let added=0;
+  for(const a of fed()){
+   const from=iso(since(a)),mine=all.filter(t=>t.acct===a.feed),got=mine.map(t=>[feedTx(t,isCard(a)),t.was]).filter(([o])=>o&&o.d>=from),docs=Object.values(store.items).filter(x=>x.kind==='tx'&&x.acct===a.id);
+   const have=new Map(),plain=[];docs.forEach(x=>x.tx.forEach(t=>t.f?have.set(t.f,t):plain.push({a:t.a,day:parse(t.d)})));
+   const ids=new Set(got.map(([o])=>o.f)),lost=[...have.values()].filter(t=>!ids.has(t.f)&&t.d>=from),swap=new Map(),add=[];
+   for(const [o,was] of got){
+    if(have.has(o.f))continue;
+    /* The bank reworded it, so Akahu gave it a new id: keep the one already sorted */
+    const i=was&&have.has(was)?-2:lost.findIndex(t=>t.d===o.d&&t.a===o.a);
+    if(i===-2){swap.set(was,o.f);continue;}if(i>=0){swap.set(lost[i].f,o.f);lost.splice(i,1);continue;}
+    /* Already here from a file: same amount within 4 days */
+    const day=parse(o.d);let b=-1;plain.forEach((t,k)=>{if(t.a===o.a&&Math.abs(t.day-day)<=4*DAY&&(b<0||Math.abs(t.day-day)<Math.abs(plain[b].day-day)))b=k;});
+    if(b>=0){plain.splice(b,1);continue;}
+    add.push(o);
+   }
+   const no={say:'Could not save everything. This device may be out of space.'};
+   if(swap.size)for(const x of docs)if(x.tx.some(t=>swap.has(t.f))&&!await store.put({...x,tx:x.tx.map(t=>swap.has(t.f)?{...t,f:swap.get(t.f)}:t)}))throw no;
+   if(!await addTx(a.id,add)||!await store.put({...store.items[a.id],feedTo:iso(today())}))throw no;
+   added+=add.length;
+  }
+  saveFeed({last:Date.now()});return ask&&old?-1-added:added;
+ }finally{syncing=false;}
+}
+const ago=t=>{const m=Math.round((Date.now()-t)/6e4);return m<2?'just now':m<60?m+' minutes ago':m<1440?plural(Math.round(m/60),'hour')+' ago':plural(Math.round(m/1440),'day')+' ago';};
+/* On opening the app: pick up anything new, quietly */
+async function autoSync(){
+ if(!feed.url||!fed().length||Date.now()-(feed.last||0)<36e5||navigator.onLine===false)return;
+ try{const n=await feedSync();if(S.view==='home'&&!S.sheet)render();if(n)toast(`${plural(n,'new transaction')}`);}catch(e){}
+}
+function vFeeds(){
+ const F=S.fd??={url:feed.url||'',acc:null,pick:{},back:'3',err:''},A=store.accts(),err=F.err?`<p class="err" role="alert">${esc(F.err)}</p>`:'';
+ if(!feed.on)return bar('Live feeds')+`${err}<p class="hint" style="margin-bottom:14px">Your bank transactions arrive by themselves. You set this up once, and it takes about 15 minutes.</p>
+  <div class="card"><h2 class="boxh">1. Akahu</h2><p style="margin:8px 0">Akahu is the NZ service that reads your banks. Sign up, connect your accounts, turn on two-step login, then open <b>Developers</b> to find your two tokens.</p><a class="btn drop" href="https://my.akahu.nz" target="_blank" rel="noopener noreferrer">Open Akahu</a></div>
+  <div class="card"><h2 class="boxh">2. Your private relay</h2><p style="margin:8px 0">This keeps your tokens off your phone and out of this app. Cloudflare asks for your two tokens and this code:</p><div class="code" id="fcode">${esc(feed.code)}</div><button class="btn" data-act="fcopy">Copy code</button><a class="btn drop" style="margin-top:10px" href="${DEPLOY}" target="_blank" rel="noopener noreferrer">Set up on Cloudflare</a></div>
+  <div class="card"><h2 class="boxh">3. Connect</h2><label class="f" style="margin:8px 0 0"><span class="lbl">Address Cloudflare gives you</span><input class="t-in" id="furl" data-fd="url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="snout-feed.yourname.workers.dev" value="${esc(F.url)}"></label></div>
+  <p class="hint">Never put your Akahu tokens in SNOUT or send them to anyone.</p>${dock('Connect','fconnect')}`;
+ if(F.acc){
+  const opt=(a)=>{const v=F.pick[a.id]||'';return `<option value="">Don't use</option>${A.map(x=>`<option value="${esc(x.id)}" ${v===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}<option value="new" ${v==='new'?'selected':''}>+ New account</option>`;};
+  return bar('Match accounts')+`${err}<p class="hint" style="margin-bottom:14px">Which SNOUT account is each of these?</p>${F.acc.map((a,i)=>`<div class="card"><b>${esc(a.name)}</b><p class="hint" style="margin-bottom:8px">${esc(a.bank||'')}</p><select class="t-in" id="fp-${i}" data-fp="${esc(a.id)}" aria-label="${esc(a.name)}">${opt(a)}</select></div>`).join('')||'<div class="empty">Akahu has no accounts yet. Connect your banks there first.</div>'}
+  <div class="f" style="margin-top:18px"><span class="lbl">How far back for new accounts?</span>${seg('fback',[['3','3 months'],['12','1 year'],['24','2 years']],F.back)}</div><p class="hint">Accounts you've already imported carry on from your latest transaction, so nothing doubles up.</p>${dock('Start feeds','fstart')}`;
+ }
+ const L=fed();
+ return bar('Live feeds')+`${err}<div class="card sum"><div class="lbl" style="margin-top:0">Last checked</div><div style="font-size:20px;font-weight:600;margin:4px 0 0">${feed.last?ago(feed.last):'Not yet'}</div></div>
+ ${L.length?`<div class="card list">${L.map(a=>`<div class="row"><span class="t"><b class="n">${dot(a)}${esc(a.name)}</b><small>Live from ${esc(fmtD(parse(a.feedFrom),{day:'numeric',month:'short',year:'numeric'}))}</small></span></div>`).join('')}</div>`:'<p class="note">No accounts are linked yet.</p>'}
+ <p class="hint">SNOUT checks when you open it. Akahu reads your banks once a day, or when you refresh here, up to once an hour.</p>
+ <div class="end"><button class="btn" data-act="fmatch">Change accounts</button>${S.confirm==='feed'?`<p class="hint">Stop live feeds on this device? Your transactions stay.</p><div class="two"><button class="btn" data-act="noconfirm">Keep</button><button class="btn dng" data-act="foff">Stop</button></div>`:'<button class="btn dngo" data-act="fask">Stop live feeds</button>'}</div>${L.length?dock('Refresh now','frefresh'):''}`;
+}
+async function feedTry(go){const F=S.fd;S.busy=true;F.err='';render();try{await go(F);}catch(e){F.err=e?.say||'Something went wrong. Try again.';}S.busy=false;render();if(F.err)scrollTo(0,0);}
+const loadAccts=async F=>{
+ const acc=(await relay('/accounts')).items.filter(a=>!['KIWISAVER','INVESTMENT','REWARDS','TAX'].includes(a.type));F.pick={};
+ acc.forEach(a=>{const m=store.accts().find(x=>x.feed&&(x.feed===a.id||x.feed===a.was))||(!fed().length&&store.accts().find(x=>norm(x.name)===norm(a.name)));if(m)F.pick[a.id]=m.id;});F.acc=acc;
+};
+const FEEDS={
+ feeds(){if(!feed.code)saveFeed({code:[...crypto.getRandomValues(new Uint8Array(20))].map(b=>b.toString(16).padStart(2,'0')).join('')});S.fd=null;go('feeds');},
+ async fcopy(){try{await navigator.clipboard.writeText(feed.code);toast('Code copied');}catch(e){getSelection().selectAllChildren(document.getElementById('fcode'));toast('Press and hold to copy');}},
+ fconnect(){feedTry(async F=>{
+  const m=/^(?:https:\/\/)?([a-z0-9-]+(?:\.[a-z0-9-]+)*\.workers\.dev)\/?$/i.exec(F.url.trim());if(!m)throw {say:'That should be an address ending in workers.dev.'};
+  const was=feed.url;saveFeed({url:'https://'+m[1].toLowerCase()});try{await loadAccts(F);}catch(e){saveFeed({url:was||''});throw e;}saveFeed({on:1});});},
+ fmatch(){feedTry(loadAccts);},fback(k){S.fd.back=k;render();},
+ fstart(){feedTry(async F=>{
+  const want=F.acc.filter(a=>F.pick[a.id]),used=want.map(a=>F.pick[a.id]).filter(v=>v!=='new'),no={say:'Could not save. This device may be out of space.'};
+  if(!want.length)throw {say:'Match at least one account.'};if(new Set(used).size<used.length)throw {say:'Two feeds are matched to the same account. Pick a different one.'};
+  for(const x of fed())if(!want.some(a=>F.pick[a.id]===x.id&&(a.id===x.feed||a.was===x.feed))){const {feed:_,feedFrom:__,feedTo:___,...k}=x;if(!await store.put(k))throw no;}
+  const back=iso(addMonths(today(),-F.back));
+  for(const a of want){
+   let x=acct(F.pick[a.id]);if(!x){let nm=String(a.name||'Account').slice(0,36),i=2;const base=nm;while(sameName(nm))nm=`${base} ${i++}`;x={...newAcct(nm),card:a.type==='CREDITCARD'};}
+   if(x.feed){if(x.feed!==a.id&&!await store.put({...x,feed:a.id}))throw no;continue;}
+   const last=book().find(t=>t.acct===x.id)?.day;
+   if(!await store.put({...x,card:x.card??a.type==='CREDITCARD',feed:a.id,feedFrom:last?iso(last-4*DAY):back}))throw no;F.pick[a.id]=x.id;
+  }
+  const was=matched(),n=await feedSync(),m=matched()-was;F.acc=null;S.sp.ym='';toast(`${plural(n,'transaction')} added${m>0?`, ${plural(m,'transfer')} matched`:''}`);});},
+ frefresh(){feedTry(async()=>{const n=await feedSync(true),k=n<0?-1-n:n;toast(n<0?(k?`${plural(k,'new transaction')}. `:'')+'Banks were read within the last hour':k?plural(k,'new transaction'):'Nothing new yet. Banks can take a few minutes.');});},
+ fask(){S.confirm='feed';render();},
+ async foff(){for(const x of fed()){const {feed:_,feedFrom:__,feedTo:___,...k}=x;if(!await store.put(k))return toast('Could not save. Try again.');}saveFeed({on:0,url:'',last:0});S.confirm=false;S.fd=null;render();toast('Live feeds stopped');}
+};
+
 /* ---------- Settings, and the ways to delete things ---------- */
 const vendorCount=()=>(cfg().rules||[]).filter(q=>q.c).length;
 /* What each choice leaves behind */
@@ -716,11 +830,11 @@ const LEAVE={
 const FRESH={pay:['All but regular payments','Also keeps your vendor categories'],ven:['Delete vendor categories','Vendors go back to Unsorted'],all:['Delete all','Start again from empty']};
 function vSettings(){
  const has=Object.keys(store.items).length,show={pay:store.pays().length,ven:vendorCount(),all:has},b=(act,k,i,n,t)=>`<button class="mbtn" data-act="${act}" data-k="${k}">${icon(i)}<span><b>${n}</b><span>${esc(t)}</span></span></button>`;
- return bar('Settings')+`<div class="menu" style="margin-top:0">${b('backup','','safe','Back up',backupAge())}</div>${has?`<div class="sec"><h2>Delete</h2></div><div class="menu" style="margin-top:0">${Object.keys(FRESH).filter(k=>show[k]).map(k=>b('freshask',k,k==='pay'?'list':k==='ven'?'sort':'bin',...FRESH[k])).join('')}</div>`:''}`;
+ return bar('Settings')+`<div class="menu" style="margin-top:0">${b('feeds','','feed','Live feeds',feed.on&&fed().length?`${plural(fed().length,'account')}, checked ${feed.last?ago(feed.last):'soon'}`:'Get transactions automatically')}${b('backup','','safe','Back up',backupAge())}</div>${has?`<div class="sec"><h2>Delete</h2></div><div class="menu" style="margin-top:0">${Object.keys(FRESH).filter(k=>show[k]).map(k=>b('freshask',k,k==='pay'?'list':k==='ven'?'sort':'bin',...FRESH[k])).join('')}</div>`:''}`;
 }
 function vFresh(){
  const k=S.fk,P=store.pays().length,V=vendorCount(),saved=lastBackup()===today();
- const say={pay:`This deletes all your imported transactions. It keeps ${plural(P,'regular payment')}, your vendor categories, linked transfers and budgets, and the accounts they use.`,ven:`${plural(V,'vendor')} will lose ${V===1?'its':'their'} category. Any SNOUT recognises get sorted again by themselves, and the rest go back to Unsorted. Nothing else is deleted.`,all:`This deletes ${counts(store.items)}, plus linked transfers and budgets.`}[k];
+ const say={pay:`This deletes all your imported transactions. It keeps ${plural(P,'regular payment')}, your vendor categories, linked transfers and budgets, and the accounts they use.${fed().length?' Live feeds will bring back the transactions they cover, unless you stop them first.':''}`,ven:`${plural(V,'vendor')} will lose ${V===1?'its':'their'} category. Any SNOUT recognises get sorted again by themselves, and the rest go back to Unsorted. Nothing else is deleted.`,all:`This deletes ${counts(store.items)}, plus linked transfers and budgets.`}[k];
  return bar(FRESH[k][0])+`${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}<div class="card"><p style="margin:0">${say}</p>${k==='all'&&store.items.cfg?`<label class="chk" style="margin-top:8px"><input type="checkbox" id="keepv" ${S.keepV?'checked':''}>Keep my vendor categories</label>`:''}</div>
  <p class="hint" style="margin-bottom:14px">${saved?'You saved a backup today, so you can restore it if you change your mind.':'A backup is the only way to get this back later.'}</p>
  <div class="end" style="margin-top:0">${saved?'':'<button class="btn" data-act="savebackup">Save a backup first</button>'}<div class="two"><button class="btn" data-act="back">Cancel</button><button class="btn dng" data-act="freshgo">Delete</button></div></div>`;
@@ -731,7 +845,7 @@ function freshGo(){
  S.err='';S.imp=S.un=S.tx=S.tf=S.draft=null;S.filter='all';S.sp.ym='';S.up={p:'all',ym:'',from:'',to:''};S.stack=[];S.view='home';render();scrollTo(0,0);
  toast(k==='pay'?'Transactions deleted':k==='ven'?'Vendor categories deleted':'Deleted',{items:old});
 }
-const VIEWS={backup:vBackup,budget:vBudget,fresh:vFresh,settings:vSettings,spend:vSpend,txs:vTxs,tx:vTx,sort:vSort,cats:vCats,import:vImport,home:vHome,next:vNext,income:vIncome,payments:vPayments,pay:vPay,accounts:vAccounts,acct:vAcct};
+const VIEWS={backup:vBackup,budget:vBudget,feeds:vFeeds,fresh:vFresh,settings:vSettings,spend:vSpend,txs:vTxs,tx:vTx,sort:vSort,cats:vCats,import:vImport,home:vHome,next:vNext,income:vIncome,payments:vPayments,pay:vPay,accounts:vAccounts,acct:vAcct};
 function render(){
  const el=document.activeElement,f=el?.id;let pos=null;try{pos=el.selectionStart;}catch(e){}
  if(store.mode==='loading'){$app.innerHTML=`<div class="date"></div>${LOGO}<div class="empty">Sniffing out your payments…</div>`;return;}
@@ -768,7 +882,7 @@ async function saveAcct(){
 async function remove(msg){S.busy=true;render();if(!await store.del(S.draft.id))return fail('Could not delete. This device may be out of space.');S.busy=false;back();toast(msg);}
 
 /* ---------- Events ---------- */
-const ACT={
+const ACT={...FEEDS,
  backup(){go('backup');},savebackup:saveBackup,norestore(){S.restore=null;render();},dorestore:doRestore,
  spend(){go('spend');},range(k){S.sp.n=+k;render();},by(k){S.sp.by=k;render();},
  mon(k){const n=ymAdd(S.sp.ym||lastYm(),k*S.sp.n);S.sp.ym=n>=lastYm()?'':n;render();},
@@ -820,6 +934,7 @@ document.addEventListener('input',e=>{const t=e.target,x=S.view==='sort'?S.un?.i
  if(t.dataset?.x&&S.tx){S.tx[t.dataset.x]=t.value;return;}
  if(t.id==='q'){S.tf.q=t.value;render();return;}
  if(t.dataset?.goal){S.bd.s[t.dataset.goal]=t.value;return;}
+ if(t.dataset?.fd){S.fd[t.dataset.fd]=t.value;return;}if(t.dataset?.fp){S.fd.pick[t.dataset.fp]=t.value;return;}
  if(t.id==='keepv'){S.keepV=t.checked;return;}
  if(t.dataset?.tick!=null){const u=S.un;u.sel??=new Set();t.checked?u.sel.add(t.dataset.tick):u.sel.delete(t.dataset.tick);render();return;}
  if(t.dataset?.same&&S.sheet?.same){S.sheet.same[t.dataset.same].on=t.checked;render();return;}
@@ -829,7 +944,7 @@ document.addEventListener('input',e=>{const t=e.target,x=S.view==='sort'?S.un?.i
 document.addEventListener('change',e=>{if(e.target.dataset?.up)render();else if(e.target.id==='csvs'&&e.target.files.length)openCsv([...e.target.files]);else if(e.target.id==='restore'&&e.target.files.length)readBackup(e.target.files[0]);else if(/^un-(name|amount)$/.test(e.target.id))setTimeout(render,150);});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.sheet)shut();else if(e.key==='Enter'&&e.target.id==='nc'){e.preventDefault();ACT.ncadd();}else if(e.key==='Enter'&&e.target.id==='mvnew'){e.preventDefault();moveNew();}else if(e.key==='Enter'&&e.target.id==='ncs'){e.preventDefault();catNew();}});
 document.addEventListener('submit',e=>{e.preventDefault();if(!S.busy)S.view==='acct'?saveAcct():savePay();});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!['pay','acct','import','tx','sort','cats'].includes(S.view))render();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoSync();if(!document.hidden&&!['pay','acct','import','tx','sort','cats'].includes(S.view))render();});
 
 /* The phone's back button goes back one screen instead of leaving the app */
 let guard=!!history.state?.g,skip=false;
@@ -838,4 +953,4 @@ addEventListener('popstate',()=>{if(skip){skip=false;return;}guard=false;if(S.sh
 /* Saved in another tab: pick it up here */
 addEventListener('storage',e=>{if(e.key===KEY){store.load();if(!['pay','acct','import','tx','sort','cats','backup'].includes(S.view))render();}});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-store.init();
+store.init();autoSync();

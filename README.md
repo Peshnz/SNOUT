@@ -8,7 +8,11 @@
 
 ## Privacy
 
-Everything stays in your browser on your device. There is no server, account or tracking, and the page's security policy blocks it from connecting to any other site. Use **Back up** in the app to save a copy or move to another device.
+Your data stays in your browser on your device. There is no SNOUT server, account or tracking.
+
+**Live feeds are optional.** If you turn them on, SNOUT reads your transactions from [Akahu](https://my.akahu.nz) through a private relay you run on your own Cloudflare account (see `feed/`). The relay holds your Akahu tokens, only reads, and stores nothing. The page's security policy only lets it connect to `workers.dev` addresses.
+
+ Use **Back up** in the app to save a copy or move to another device.
 
 Never commit bank CSVs or backup files to this repository. `.gitignore` skips the usual names.
 
@@ -23,4 +27,5 @@ To run it locally: `python3 -m http.server`, then open http://localhost:8000.
 | `app.js` | The whole app |
 | `style.css` | Colours and layout |
 | `sw.js` | Offline support. If you add a file the app needs, list it here and raise the number in `CACHE` |
+| `feed/` | The optional relay for live bank feeds |
 | `fonts/` | Fonts, under the SIL Open Font License (licences included) |

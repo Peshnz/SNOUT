@@ -438,7 +438,7 @@ function sheet(o){S.sheet=o;render();$sheet.querySelector('.sheet button')?.focu
 function shut(){S.sheet=null;render();}
 function drawSheet(){
  const o=S.sheet;$app.inert=!!o;if(!o){$sheet.textContent='';return;}
- if(o.pick)return drawCats(o);if(o.same)return drawSame(o);
+ if(o.prof)return drawProf();if(o.pick)return drawCats(o);if(o.same)return drawSame(o);
  $sheet.innerHTML=`<div class="shade" data-act="shut"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Transfer to"><div class="sec" style="margin:0 0 6px"><h2>Transfer to</h2><button class="lnk" data-act="shut">Cancel</button></div><p class="hint" style="margin-bottom:6px;overflow-wrap:anywhere">${esc(o.name)}</p>${store.accts().filter(a=>!o.from.includes(a.id)).map(a=>`<button class="row" data-act="moveto" data-k="${esc(a.id)}"><span class="t"><b class="n">${dot(a)}${esc(a.name)}</b></span></button>`).join('')}<div class="ncb"><input class="t-in" id="mvnew" maxlength="40" placeholder="New account name" aria-label="New account name" autocomplete="off"><button class="btn pri" data-act="movenew">Add</button></div></div>`;
 }
 function drawCats(o){
@@ -590,12 +590,71 @@ function catRow(g,c,max){
  const w=v=>v>0?Math.min(100,Math.max(1.5,v/max*100)):0,over=g.b&&g.v-g.b>.005;
  return `<button class="row acc" data-act="hcat" data-k="${esc(g.k)}"><span class="top"><span>${esc(g.n)}${g.c?` <small style="display:inline;font-weight:400">${g.c}</small>`:''}</span><span class="v">${money(g.v)}</span></span><span class="track"><i style="width:${w(g.v)}%;background:${c}"></i></span>${g.b?`<span class="bl ${over?'over':''}" style="width:${w(g.b)}%"></span>`:''}${g.b||g.u?`<span class="under"><span class="${over?'over':''}">${g.b?(over?`${money(g.v-g.b)} over ${money(g.b)}`:`${money(g.b-Math.max(0,g.v))} left of ${money(g.b)}`):''}</span><span>${g.u?`Avg ${money(g.u)}`:''}</span></span>`:''}</button>`;
 }
+/* ---------- Budget profiles: Standard, or buckets that each get a share of average income ---------- */
+const PROF={
+ std:{n:'Standard',d:'Every category, with your own budgets'},
+ bare:{n:'Barefoot',d:'60% Daily Expenses, 10% Splurge, 10% Smile, 20% Fire Extinguisher',B:[
+  ['day','Daily Expenses',60,'Bills and everyday living'],['spl','Splurge',10,'Short-term fun'],['smi','Smile',10,'Holidays and longer-term goals'],['fir','Fire Extinguisher',20,'Paying off debt and saving']],
+  C:{eat:'spl',sho:'spl',sub:'spl',fun:'spl',gif:'spl',tra:'smi',loa:'fir',sav:'fir'},own:[['spl',/booze|beer|wine|alcohol|drink|coffee|takeaway|treat|hobb|game/i],['smi',/holiday|trip|travel|wedding/i],['fir',/debt|saving|invest|emergency/i]]},
+ fifty:{n:'50/30/20',d:'50% needs, 30% wants, 20% savings and debt',B:[
+  ['nee','Needs',50,'What you have to pay'],['wan','Wants',30,'What you choose to spend'],['sav','Savings and debt',20,'Paying off debt and saving']],
+  C:{eat:'wan',sho:'wan',sub:'wan',fun:'wan',gif:'wan',tra:'wan',loa:'sav',sav:'sav'},own:[['wan',/booze|beer|wine|alcohol|drink|coffee|takeaway|treat|hobb|game|holiday|trip|travel|wedding/i],['sav',/debt|saving|invest|emergency/i]]}
+};
+const profK=()=>PROF[cfg().prof]?.B?cfg().prof:'std';
+const pset=(k=profK())=>cfg().psets?.[k]||{};
+/* Which bucket a category sits in: your choice, then the profile's, else the first bucket */
+const bucketOf=(c,k=profK())=>{const Q=PROF[k],ok=b=>Q.B.some(x=>x[0]===b),m=pset(k).m?.[c];return ok(m)?m:Q.C[c]||Q.own.find(([,x])=>c.startsWith('u')&&x.test(catName(c)))?.[0]||Q.B[0][0];};
+const lately=()=>{const B=book();if(!B.length)return null;const z=B[0].day,a=Math.max(B.at(-1).day,z-90*DAY),days=(z-a)/DAY+1;return days<14?null:{L:B.filter(t=>t.day>=a),days};};
+const avgIncome=k=>{const l=lately();return l?Math.max(0,incomeOf(l.L))*365/PER[k].y/l.days:0;};
+const profIncome=(k=S.per)=>{const i=pset().inc;return i?.a>0&&PER[i.p]?i.a*PER[i.p].y/PER[k].y:avgIncome(k);};
+/* Spending by bucket. Money moved into an account set aside for a bucket counts when it's moved, so spending from that account isn't counted again. */
+function bucketSum(L){
+ const A=pset().a||{},out=new Map(PROF[profK()].B.map(b=>[b[0],{v:0,s:new Map()}])),at=id=>acct(id)&&out.has(A[id])?A[id]:'';
+ const add=(b,k,n,a)=>{const o=out.get(b),x=o.s.get(k)||{k,n,v:0,c:0};x.v+=a;x.c++;o.v+=a;o.s.set(k,x);};
+ L.forEach(t=>{
+  if(t.ct&&!at(t.acct))add(bucketOf(t.cat),t.cat,catName(t.cat),t.a);
+  else if(t.cat==='x'&&at(t.other)&&at(t.acct)!==at(t.other))add(at(t.other),'@'+t.other,`${acct(t.other).name} (moved)`,t.a);
+ });
+ return out;
+}
+function bucketData(L){
+ const now=bucketSum(L),l=lately(),was=l&&bucketSum(l.L),f=l?365/PER[S.per].y/l.days:0,inc=profIncome();
+ return PROF[profK()].B.map(([k,n,pct,d],i)=>{
+  const x=now.get(k),w=was?.get(k),s=new Map(x.s);w?.s.forEach((o,c)=>{if(!s.has(c))s.set(c,{...o,v:0,c:0});});
+  return {k,n,d,pct,c:`var(--p${i})`,v:x.v,b:inc*pct/100,u:w&&w.v>0?w.v*f:0,sub:[...s.values()].map(o=>({...o,b:0,u:w?.s.get(o.k)?.v>0?w.s.get(o.k).v*f:0})).sort((a,b)=>b.v-a.v||b.u-a.u)};
+ });
+}
+function bucketList(D){
+ const inc=profIncome(),own=pset().inc?.a>0,max=Math.max(1,...D.map(g=>Math.max(g.v,g.b))),open=S.bkt;
+ return `<div class="goals"><p class="hint" style="margin:4px 0">${inc>0?`The thin line is each bucket's share of ${own?'your':'average'} income, ${money(inc)} a ${S.per==='f'?'fortnight':PER[S.per].each}.`:'Buckets get their budget from your average income. Import the account your pay goes into, or type your income under Edit buckets.'}</p>${D.map(g=>{const on=open===g.k,row=catRow({...g,c:0},g.c,max).replace('data-act="hcat"',`data-act="bkt" id="bkt-${g.k}" aria-expanded="${on}"`).replace(`<span>${esc(g.n)}</span>`,`<span class="bn">${esc(g.n)} <small style="display:inline;font-weight:400">${g.pct}%</small>${icon('fwd')}</span>`);
+  return row+(on?`<div class="subs"><p class="hint">${g.d}</p>${g.sub.length?g.sub.map(o=>o.k[0]==='@'?catRow(o,g.c,max).replace('<button class="row acc" data-act="hcat"','<div class="row acc"').replace(/<\/button>$/,'</div>'):catRow(o,g.c,max)).join(''):'<p class="hint">Nothing here yet.</p>'}</div>`:'');}).join('')}</div>`;
+}
+const profBtn=()=>`<button class="chip pbtn" id="prof" data-act="prof" aria-haspopup="dialog">${PROF[profK()].n}${icon('fwd')}</button>`;
+function drawProf(){
+ $sheet.innerHTML=`<div class="shade" data-act="shut"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Budget profile"><div class="sec" style="margin:0 0 6px"><h2>Budget profile</h2><button class="lnk" data-act="shut">Cancel</button></div>${Object.entries(PROF).map(([k,q])=>`<button class="row" id="pf-${k}" data-act="profset" data-k="${k}" aria-pressed="${k===profK()}"><span class="t"><b class="n" ${k===profK()?'style="color:var(--accent)"':''}>${q.n}${k===profK()?' ✓':''}</b><small>${q.d}</small></span></button>`).join('')}<p class="hint" style="margin-top:10px">Switching only changes this view. Your categories and budgets stay as they are.</p></div>`;
+}
+function vBuckets(){
+ const b=S.bk,k=profK(),Q=PROF[k],opt=v=>Q.B.map(x=>`<option value="${x[0]}" ${v===x[0]?'selected':''}>${x[1]}</option>`).join(''),avg=avgIncome(S.per),A=store.accts();
+ return bar(Q.n+' buckets')+`${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}<label class="f"><span class="lbl">Income each ${PER[S.per].each}</span><span class="amt">$<input id="binc" data-bk="inc" inputmode="decimal" autocomplete="off" placeholder="${avg.toFixed(2)}" value="${esc(b.inc)}"></span><span class="hint">Leave blank to use your average over the last 3 months${avg>0?`, ${money(avg)}`:''}.</span></label>
+ <div class="sec"><h2>Categories</h2></div><div class="card list">${catList().map(c=>`<label class="row"><span class="t"><b class="n">${esc(c.name)}</b></span><select class="t-in bsel" id="bm-${esc(c.k)}" data-bm="${esc(c.k)}" aria-label="Bucket for ${esc(c.name)}">${opt(b.m[c.k])}</select></label>`).join('')}</div>
+ ${A.length?`<div class="sec"><h2>Accounts</h2></div><p class="hint" style="margin-bottom:12px">If an account is only for one bucket, like holiday savings, choose it here. Money you move into it then counts towards that bucket, and spending from it isn't counted twice.</p><div class="card list">${A.map(a=>`<label class="row"><span class="t"><b class="n">${dot(a)}${esc(a.name)}</b></span><select class="t-in bsel" id="ba-${esc(a.id)}" data-ba="${esc(a.id)}" aria-label="Bucket for ${esc(a.name)}"><option value="">Everyday</option>${opt(b.a[a.id])}</select></label>`).join('')}</div>`:''}${dock('Save buckets','bsave')}`;
+}
+async function bucketSave(){
+ const b=S.bk,k=profK(),t=b.inc.trim(),a=t?amountOf(t):0;if(isNaN(a))return fail('Income needs to be an amount like 1500.');
+ const inc=a>0?(t===b.was?pset().inc:{a,p:S.per}):null;
+ if(!await saveCfg({psets:{...cfg().psets,[k]:{m:b.m,a:Object.fromEntries(Object.entries(b.a).filter(x=>x[1])),...(inc&&{inc})}}}))return fail('Could not save. This device may be out of space.');
+ back();toast('Buckets saved');
+}
 function spentBox(R,L){
- const T=sumA(L.filter(t=>t.ct)),W=sumA(L.filter(t=>t.wait)),G=groups(L.filter(t=>t.ct),'cat'),pos=G.filter(g=>g.v>0),C=pieColors(pos),PT=pos.reduce((s,g)=>s+g.v,0),rest=pos.slice(5),U=usual(S.per),B=new Map(goals().map(g=>[g.k,goalIn(g)])),
+ let PB='';const T=sumA(L.filter(t=>t.ct)),W=sumA(L.filter(t=>t.wait)),G=groups(L.filter(t=>t.ct),'cat'),pos=G.filter(g=>g.v>0),C=pieColors(pos),PT=pos.reduce((s,g)=>s+g.v,0),rest=pos.slice(5),U=usual(S.per),B=new Map(goals().map(g=>[g.k,goalIn(g)])),
  A=[...G,...[...B.keys()].filter(k=>!G.some(g=>g.k===k)).map(k=>({k,n:catName(k),v:0,c:0}))].map(g=>({...g,b:B.get(g.k)||0,u:U[g.k]>0?U[g.k]:0})),max=Math.max(1,...A.map(g=>Math.max(g.v,g.b))),
  P=[...pos.slice(0,5).map(g=>({n:g.n,v:g.v,c:C[g.k]})),...(rest.length?[{n:rest.length===1?rest[0].n:`${rest.length} others`,v:rest.reduce((s,g)=>s+g.v,0),c:'var(--c5)'}]:[])],pc=v=>{const x=v/PT*100;return x<1?'<1%':Math.round(x)+'%';};
- return `<section class="card sum"><h2 class="boxh">Spent</h2><div class="lbl">${esc(rangeName(R))}</div><div class="big">${money(T)}</div>${W>0?`<p class="hint" style="margin:-6px 0 12px">Plus ${money(W)} still in Unsorted</p>`:''}${versus(L,T,W)}
- ${P.length?`<button class="pieb" id="pieb" data-act="pietog" aria-expanded="${S.pieOpen}" aria-label="Spending by category">${pie(P,PT)}<span class="leg">${P.map(p=>`<span>${dotc(p.c)}<span class="ln">${esc(p.n)}</span><b>${pc(p.v)}</b></span>`).join('')}</span></button><button class="lnk pieh" data-act="pietog" tabindex="-1" aria-hidden="true">${S.pieOpen?'Hide categories':'Show every category'}</button>`:'<p class="hint">Nothing sorted in this time.</p>'}${A.length&&(S.pieOpen||!P.length)?`<div class="goals">${A.some(g=>g.b||g.u)?`<p class="hint" style="margin:4px 0">${A.some(g=>g.b)?'The thin line is your budget. ':''}Avg is each ${PER[S.per].each} over the last 3 months.</p>`:''}${A.map(g=>catRow(g,C[g.k]||'var(--c5)',max)).join('')}</div>`:''}<button class="btn" style="margin-top:12px" data-act="budget">${B.size?'Edit budgets':'Set budgets'}</button></section>`;
+ const D=profK()==='std'?null:bucketData(L);
+ if(D){
+  const Z=D.filter(g=>g.v>0),ZT=Z.reduce((s,g)=>s+g.v,0);PB=`${Z.length?`<div class="pieb" id="pieb">${pie(Z,ZT)}<span class="leg">${Z.map(g=>`<span>${dotc(g.c)}<span class="ln">${esc(g.n)}</span><b>${g.v/ZT<.01?'<1%':Math.round(g.v/ZT*100)+'%'}</b></span>`).join('')}</span></div>`:'<p class="hint">Nothing sorted in this time.</p>'}${bucketList(D)}<button class="btn" style="margin-top:12px" data-act="buckets">Edit buckets</button>`;
+ }
+ return `<section class="card sum"><div class="boxt"><h2 class="boxh">Spent</h2>${profBtn()}</div><div class="lbl" style="margin-top:10px">${esc(rangeName(R))}</div><div class="big">${money(T)}</div>${W>0?`<p class="hint" style="margin:-6px 0 12px">Plus ${money(W)} still in Unsorted</p>`:''}${versus(L,T,W)}
+ ${PB||`${P.length?`<button class="pieb" id="pieb" data-act="pietog" aria-expanded="${S.pieOpen}" aria-label="Spending by category">${pie(P,PT)}<span class="leg">${P.map(p=>`<span>${dotc(p.c)}<span class="ln">${esc(p.n)}</span><b>${pc(p.v)}</b></span>`).join('')}</span></button><button class="lnk pieh" data-act="pietog" tabindex="-1" aria-hidden="true">${S.pieOpen?'Hide categories':'Show every category'}</button>`:'<p class="hint">Nothing sorted in this time.</p>'}${A.length&&(S.pieOpen||!P.length)?`<div class="goals">${A.some(g=>g.b||g.u)?`<p class="hint" style="margin:4px 0">${A.some(g=>g.b)?'The thin line is your budget. ':''}Avg is each ${PER[S.per].each} over the last 3 months.</p>`:''}${A.map(g=>catRow(g,C[g.k]||'var(--c5)',max)).join('')}</div>`:''}<button class="btn" style="margin-top:12px" data-act="budget">${B.size?'Edit budgets':'Set budgets'}</button>`}</section>`;
 }
 
 const upNext=()=>live().map(p=>({p,t:nextDate(p)})).filter(x=>x.t!=null).sort((a,b)=>a.t-b.t);
@@ -691,7 +750,7 @@ function clean(I){
   if(x.kind==='acct'&&str(x.name))out[id]={id,kind:'acct',name:str(x.name,40),color:(+x.color||0)%6,...(typeof x.card==='boolean'&&{card:x.card}),...(str(x.feed)&&day(x.feedFrom)&&{feed:str(x.feed),feedFrom:x.feedFrom,...(day(x.feedTo)&&{feedTo:x.feedTo})}),...(Array.isArray(x.refs)&&{refs:x.refs.filter(v=>/^\d{4,5}$/.test(v)).slice(0,20)})};
   else if(x.kind==='pay'&&str(x.name)&&+x.amount>0&&Object.hasOwn(FREQ,x.freq)&&day(x.date))out[id]={id,kind:'pay',name:str(x.name,60),amount:+x.amount,freq:x.freq,date:x.date,acct:str(x.acct),paused:!!x.paused,how:how(x.how),cat:str(x.cat),key:str(x.key),fix:!!x.fix,...(x.ok&&{ok:1})};
   else if(x.kind==='tx'&&Array.isArray(x.tx))out[id]={id,kind:'tx',acct:str(x.acct),ym:str(x.ym,7),tx:x.tx.filter(t=>t&&day(t.d)&&Number.isFinite(t.a)&&str(t.n)&&str(t.i)).map(t=>{const o={i:str(t.i),d:t.d,a:t.a,n:str(t.n),h:how(t.h)};if(str(t.y))o.y=str(t.y);if(str(t.c))o.c=str(t.c);if(how(t.o))o.o=t.o;if(t.r)o.r=1;if(t.one)o.one=1;if(str(t.to))o.to=str(t.to);if(str(t.f))o.f=str(t.f);return o;})};
-  else if(x.kind==='cfg'&&id==='cfg')out.cfg={id,kind:'cfg',cats:(Array.isArray(x.cats)?x.cats:[]).filter(c=>str(c?.k)&&str(c.n)).map(c=>({k:str(c.k),n:str(c.n,30)})),rules:(Array.isArray(x.rules)?x.rules:[]).filter(q=>str(q?.k)).map(q=>({k:str(q.k),...(str(q.c)&&{c:str(q.c)}),...(how(q.h)&&{h:q.h}),...(['in','x'].includes(q.i)&&{i:q.i})})),fav:(Array.isArray(x.fav)?x.fav:[]).filter(v=>str(v)),csort:x.csort==='az'?'az':'n',ssort:['c','az'].includes(x.ssort)?x.ssort:'v',goals:(Array.isArray(x.goals)?x.goals:[]).filter(g=>str(g?.k)&&+g.a>0&&Object.hasOwn(PER,g.p)).map(g=>({k:str(g.k),a:+g.a,p:g.p})),links:(Array.isArray(x.links)?x.links:[]).filter(l=>str(l?.k)&&str(l.f)&&str(l.to)).map(l=>({k:str(l.k),f:str(l.f),a:+l.a||0,to:str(l.to)})),no:(Array.isArray(x.no)?x.no:[]).filter(v=>typeof v==='string')};
+  else if(x.kind==='cfg'&&id==='cfg')out.cfg={id,kind:'cfg',cats:(Array.isArray(x.cats)?x.cats:[]).filter(c=>str(c?.k)&&str(c.n)).map(c=>({k:str(c.k),n:str(c.n,30)})),rules:(Array.isArray(x.rules)?x.rules:[]).filter(q=>str(q?.k)).map(q=>({k:str(q.k),...(str(q.c)&&{c:str(q.c)}),...(how(q.h)&&{h:q.h}),...(['in','x'].includes(q.i)&&{i:q.i})})),fav:(Array.isArray(x.fav)?x.fav:[]).filter(v=>str(v)),csort:x.csort==='az'?'az':'n',ssort:['c','az'].includes(x.ssort)?x.ssort:'v',prof:PROF[x.prof]?x.prof:'std',psets:Object.fromEntries(Object.keys(PROF).filter(k=>PROF[k].B&&x.psets?.[k]).map(k=>{const q=x.psets[k],mp=o=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([a,b])=>str(a)&&PROF[k].B.some(z=>z[0]===b)));return [k,{m:mp(q.m),a:mp(q.a),...(+q.inc?.a>0&&Object.hasOwn(PER,q.inc.p)&&{inc:{a:+q.inc.a,p:q.inc.p}})}];})),goals:(Array.isArray(x.goals)?x.goals:[]).filter(g=>str(g?.k)&&+g.a>0&&Object.hasOwn(PER,g.p)).map(g=>({k:str(g.k),a:+g.a,p:g.p})),links:(Array.isArray(x.links)?x.links:[]).filter(l=>str(l?.k)&&str(l.f)&&str(l.to)).map(l=>({k:str(l.k),f:str(l.f),a:+l.a||0,to:str(l.to)})),no:(Array.isArray(x.no)?x.no:[]).filter(v=>typeof v==='string')};
  }
  return {...out};
 }
@@ -825,7 +884,7 @@ const LEAVE={
   if(store.items.cfg)out.cfg=store.items.cfg;return out;
  },
  ven(){const c=cfg();return {...store.items,cfg:{...c,id:'cfg',kind:'cfg',rules:(c.rules||[]).filter(q=>q.h||q.i).map(({c,...q})=>q)}};},
- all(){if(!S.keepV||!store.items.cfg)return {};const {links:_,no:__,goals:___,...c}=cfg();return {cfg:c};}
+ all(){if(!S.keepV||!store.items.cfg)return {};const {links:_,no:__,goals:___,...c}=cfg();if(c.psets)c.psets=Object.fromEntries(Object.entries(c.psets).map(([k,q])=>[k,{m:q.m||{}}]));return {cfg:c};}
 };
 const FRESH={pay:['All but regular payments','Also keeps your vendor categories'],ven:['Delete vendor categories','Vendors go back to Unsorted'],all:['Delete all','Start again from empty']};
 function vSettings(){
@@ -845,7 +904,7 @@ function freshGo(){
  S.err='';S.imp=S.un=S.tx=S.tf=S.draft=null;S.filter='all';S.sp.ym='';S.up={p:'all',ym:'',from:'',to:''};S.stack=[];S.view='home';render();scrollTo(0,0);
  toast(k==='pay'?'Transactions deleted':k==='ven'?'Vendor categories deleted':'Deleted',{items:old});
 }
-const VIEWS={backup:vBackup,budget:vBudget,feeds:vFeeds,fresh:vFresh,settings:vSettings,spend:vSpend,txs:vTxs,tx:vTx,sort:vSort,cats:vCats,import:vImport,home:vHome,next:vNext,income:vIncome,payments:vPayments,pay:vPay,accounts:vAccounts,acct:vAcct};
+const VIEWS={backup:vBackup,budget:vBudget,buckets:vBuckets,feeds:vFeeds,fresh:vFresh,settings:vSettings,spend:vSpend,txs:vTxs,tx:vTx,sort:vSort,cats:vCats,import:vImport,home:vHome,next:vNext,income:vIncome,payments:vPayments,pay:vPay,accounts:vAccounts,acct:vAcct};
 function render(){
  const el=document.activeElement,f=el?.id;let pos=null;try{pos=el.selectionStart;}catch(e){}
  if(store.mode==='loading'){$app.innerHTML=`<div class="date"></div>${LOGO}<div class="empty">Sniffing out your payments…</div>`;return;}
@@ -910,6 +969,9 @@ const ACT={...FEEDS,
  oink(){const l=document.getElementById('logo');l.classList.remove('oink');void l.offsetWidth;l.classList.add('oink');toast('Oink!');},
  back,import(){S.imp={stage:'pick'};go('import');},impcancel(){S.imp={stage:'pick'};S.err='';render();scrollTo(0,0);},
  income(){go('income');},async incset(k){const i=k.indexOf('|');if(!await setRule(k.slice(i+1),{i:k.slice(0,i)}))toast('Could not save. This device may be out of space.');render();},
+ prof(){sheet({prof:1});},async profset(k){S.sheet=null;S.bkt='';if(PROF[k]&&!await saveCfg({prof:k}))toast('Could not save. Try again.');render();},
+ bkt(k){S.bkt=S.bkt===k?'':k;render();},bsave:bucketSave,
+ buckets(){const q=pset(),i=q.inc?.a>0?String(+profIncome().toFixed(2)):'',m={};allCats().forEach(c=>m[c[0]]=bucketOf(c[0]));S.bk={inc:i,was:i,m,a:{...q.a}};go('buckets');},
  hper(k){S.hp=Math.min(0,S.hp+ +k);render();},pietog(){S.pieOpen=!S.pieOpen;try{localStorage.setItem(OKEY,S.pieOpen?'1':'');}catch(e){}render();},
  hcat(k){S.tf={t:'cat',k,q:'',max:100,title:catName(k)||'Not sorted',r:homeRange()};go('txs');},
  budget(){const g={};goals().forEach(x=>g[x.k]=x);const n=catUse();S.bd={p:S.per,g,s:{},order:catList().map(c=>c.k).sort((a,b)=>!!g[b]-!!g[a]||(n[b]||0)-(n[a]||0))};go('budget');},
@@ -935,6 +997,7 @@ document.addEventListener('input',e=>{const t=e.target,x=S.view==='sort'?S.un?.i
  if(t.id==='q'){S.tf.q=t.value;render();return;}
  if(t.dataset?.goal){S.bd.s[t.dataset.goal]=t.value;return;}
  if(t.dataset?.fd){S.fd[t.dataset.fd]=t.value;return;}if(t.dataset?.fp){S.fd.pick[t.dataset.fp]=t.value;return;}
+ if(t.dataset?.bk){S.bk[t.dataset.bk]=t.value;return;}if(t.dataset?.bm){S.bk.m[t.dataset.bm]=t.value;return;}if(t.dataset?.ba){S.bk.a[t.dataset.ba]=t.value;return;}
  if(t.id==='keepv'){S.keepV=t.checked;return;}
  if(t.dataset?.tick!=null){const u=S.un;u.sel??=new Set();t.checked?u.sel.add(t.dataset.tick):u.sel.delete(t.dataset.tick);render();return;}
  if(t.dataset?.same&&S.sheet?.same){S.sheet.same[t.dataset.same].on=t.checked;render();return;}

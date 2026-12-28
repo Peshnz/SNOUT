@@ -263,11 +263,19 @@ async function openCsv(files){
 }
 const csvFor=f=>({newAcct:'',card:f.card||/visa|master|credit/i.test(f.name),flip:false,open:false});
 const csvCard=f=>{const a=acct(f.acct);return a?a.card??(f.card||isCard(a)):f.card;};
-const csvTx=f=>f.map.date>=0&&(f.map.amt>=0||f.map.out>=0)?csvRead(f,csvCard(f),f.flip):{tx:[],bad:0};
+/* How far back to import: remembered for next time */
+const CUT={all:'Everything',3:'3 months',12:'1 year',d:'Date'};
+const cutBy=()=>CUT[cfg().cut?.p]?cfg().cut.p:'all';
+const cutFrom=()=>{const p=cutBy();return p==='all'?'':p==='d'?(isNaN(parse(cfg().cut.d))?'':cfg().cut.d):iso(addMonths(today(),-p));};
+const csvTx=f=>{const r=f.map.date>=0&&(f.map.amt>=0||f.map.out>=0)?csvRead(f,csvCard(f),f.flip):{tx:[],bad:0},c=cutFrom(),tx=c?r.tx.filter(t=>t.d>=c):r.tx;return {...r,tx,all:r.tx.length,cut:r.tx.length-tx.length};};
+function cutBar(){
+ const p=cutBy(),c=cutFrom();
+ return `<div class="f"><span class="lbl">How far back?</span>${seg('cut',['all','3','12','d'].map(k=>[k,CUT[k]]),p)}${p==='d'?`<input class="t-in" type="date" id="cutd" aria-label="Import from" max="${iso(today())}" value="${esc(cfg().cut?.d||'')}">`:''}<p class="hint">${c?`Only payments from ${esc(fmtD(parse(c),{day:'numeric',month:'long',year:'numeric'}))} onwards.`:p==='d'?'Pick the earliest date to import.':'Every payment in the file.'}</p></div>`;
+}
 function vFile(f,i){
- const A=store.accts(),r=csvTx(f),nw=fresh(r.tx,acct(f.acct)?f.acct:''),D=r.tx.map(t=>t.d).sort(),d=x=>esc(fmtD(parse(x),{day:'numeric',month:'short'})),open=f.open||!r.tx.length;
+ const A=store.accts(),r=csvTx(f),nw=fresh(r.tx,acct(f.acct)?f.acct:''),D=r.tx.map(t=>t.d).sort(),d=x=>esc(fmtD(parse(x),{day:'numeric',month:'short'})),open=f.open||!r.all;
  const col=(k,l,none)=>`<label class="f"><span class="lbl">${l}</span><select class="t-in" id="map-${i}-${k}" data-q="${i}" data-m="${k}"><option value="-1">${none}</option>${Array.from({length:f.W},(_,j)=>`<option value="${j}" ${f.map[k]===j?'selected':''}>${esc(f.head?.[j]||'Column '+(j+1))} (${esc((f.body.find(b=>b[j])?.[j]||'empty').slice(0,18))})</option>`).join('')}</select></label>`;
- return `<div class="card">${r.tx.length?`<div class="real" style="border:0;padding:0 0 12px"><span><b class="n">${nw.length?plural(nw.length,'new transaction'):'Nothing new'}</b><br>${d(D[0])} to ${d(D.at(-1))}</span><span style="text-align:right"><b>${money(sumA(nw.filter(t=>t.a>0)))}</b><br>out</span></div>`:'<p class="err">SNOUT can\'t tell which columns to use. Pick them below.</p>'}
+ return `<div class="card">${r.all?`<div class="real" style="border:0;padding:0 0 12px"><span><b class="n">${nw.length?plural(nw.length,'new transaction'):'Nothing new'}</b><br>${D.length?`${d(D[0])} to ${d(D.at(-1))}`:'None in this time'}${r.cut?`<br>${plural(r.cut,'older payment')} left out`:''}</span><span style="text-align:right"><b>${money(sumA(nw.filter(t=>t.a>0)))}</b><br>out</span></div>`:'<p class="err">SNOUT can\'t tell which columns to use. Pick them below.</p>'}
  ${A.length?`<select class="t-in" id="csv-acct-${i}" data-q="${i}" data-c="acct" aria-label="Which account is ${esc(f.name)}?"><option value="">Which account is this?</option>${A.map(a=>`<option value="${esc(a.id)}" ${f.acct===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}<option value="new" ${f.acct==='new'?'selected':''}>+ New account</option></select>`:''}
  ${f.acct==='new'?`<input class="t-in" style="margin-top:8px" id="csv-new-${i}" data-q="${i}" data-c="newAcct" maxlength="40" placeholder="Name this account, e.g. Everyday" aria-label="Account name" autocomplete="off" value="${esc(f.newAcct)}">`:''}
  ${acct(f.acct)?.feed?'<p class="err" style="margin:10px 0 0">This account has a live feed. Importing a file as well can count payments twice.</p>':''}
@@ -279,7 +287,7 @@ function vFile(f,i){
 }
 function vCsv(m){
  const n=m.q.reduce((s,f)=>s+fresh(csvTx(f).tx,acct(f.acct)?f.acct:'').length,0);
- return bar(m.q.length>1?`${m.q.length} files`:'Import')+`${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}${m.q.map(vFile).join('')}
+ return bar(m.q.length>1?`${m.q.length} files`:'Import')+`${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}${cutBar()}${m.q.map(vFile).join('')}
  <button class="btn" style="margin-top:18px" data-act="impcancel">Choose different files</button>${dock(n?`Import ${plural(n,'transaction')}`:'Finish','csvsave')}`;
 }
 async function addTx(id,L){
@@ -293,7 +301,7 @@ async function csvSave(){
  const m=S.imp,bad='Could not save everything. This device may be out of space. Anything saved already will be skipped if you import again.';let added=0;
  for(const f of m.q){
   if(f.acct==='new'?!f.newAcct.trim():!acct(f.acct))return fail(f.acct==='new'?'Give the new account a name.':m.q.length>1?'Choose an account for each file.':'Choose which account this is.');
-  if(!csvTx(f).tx.length)return fail('Pick the date and amount columns first.');
+  if(!csvTx(f).all)return fail('Pick the date and amount columns first.');
  }
  const was=matched();S.busy=true;S.err='';render();
  for(const f of m.q){
@@ -349,7 +357,7 @@ const unsorted=()=>book().filter(t=>t.on&&!t.cat);
 const SSORT=[['v','Most spent'],['c','Most payments'],['az','A to Z']];
 function spSort(G){if(S.sp.by!=='cat')return G;const f=favs(),o=cfg().ssort;return G.sort((a,b)=>f.has(b.k)-f.has(a.k)||(o==='az'?a.n.localeCompare(b.n):o==='c'?b.c-a.c:0)||b.v-a.v).map(g=>f.has(g.k)?{...g,n:'★ '+g.n}:g);}
 function vSpend(){
- if(!book().length)return bar('Spending')+`<div class="empty"><b>Nothing to sniff yet</b>Download your transactions as a CSV from your bank's website, then import them to see where all your money goes.</div>${dock('Import transactions','import')}`;
+ if(!book().length)return bar('Spending')+`<div class="empty"><b>Nothing to sniff yet</b>Download your transactions as a CSV from your bank's website, then import them to see where all your money goes.</div><button class="btn pri" data-act="import">Import transactions</button>`;
  const all=inSpan(),L=all.filter(t=>t.ct),W=all.filter(t=>t.wait),T=sumA(L),R=sumA(L.filter(t=>t.reg)),[a,b]=span(),off=all.filter(t=>!t.on),G=spSort(groups(L,S.sp.by)),show=S.sp.by==='who'?G.slice(0,20):G,max=Math.max(0,...G.map(g=>g.v));
  return bar('Spending')+`<div class="mon"><button class="back" id="prev" data-act="mon" data-k="-1" aria-label="Earlier">${icon('back')}</button><b>${esc(a===b?ymName(b):ymName(a,{month:'short',year:'numeric'})+' to '+ymName(b,{month:'short',year:'numeric'}))}</b><button class="back" id="next" data-act="mon" data-k="1" aria-label="Later" ${b>=lastYm()?'disabled':''}>${icon('fwd')}</button></div>
  <section class="card sum">${seg('range',[['1','Month'],['3','3 months'],['12','12 months']],String(S.sp.n))}<div class="lbl">Total spent</div><div class="big">${money(T)}</div>${S.sp.n>1?`<p class="hint" style="margin:-8px 0 14px">${money(T/Math.max(1,new Set(all.map(t=>t.d.slice(0,7))).size))} a month on average</p>`:''}
@@ -360,7 +368,7 @@ function vSpend(){
  ${G.length>show.length?`<p class="hint">Showing the biggest 20 of ${G.length}. The full list has the rest.</p>`:''}
  <button class="btn" style="margin-top:14px" data-act="list" data-k="all|">See all transactions</button>
  ${off.length?`<button class="lnk" data-act="list" data-k="off|">${plural(off.length,'transaction')} not counted (money in, transfers and ignored)</button>`:''}
- <div class="end"><button class="btn" data-act="cats">Categories</button></div>${dock('Import transactions','import')}`;
+ <div class="end"><button class="btn" data-act="cats">Categories</button></div>`;
 }
 function vTxs(){
  const f=S.tf,q=f.q.trim().toLowerCase(),by=f.t,L=(f.r?book().filter(t=>t.day>=f.r[0]&&t.day<=f.r[1]):inSpan()).filter(t=>(by==='all'||(by==='off'?!t.on:t.ct&&(by==='reg'?!!t.reg===(f.k==='1'):GROUP[by](t)[0]===f.k)))&&(!q||(t.n+' '+catName(t.cat)+' '+Math.abs(t.a).toFixed(2)).toLowerCase().includes(q))),[a,b]=span();
@@ -688,9 +696,9 @@ function vHome(){
  const TL=book().filter(t=>t.ct&&t.d.startsWith(lastYm())),ts=sumA(TL),tr=sumA(TL.filter(t=>t.reg));
  const spend=TL.length?`<button class="mbtn" style="display:block" data-act="spend"><span class="lbl">Spent in ${esc(ymName(lastYm(),{month:'long'}))}</span><span class="big" style="display:block;color:var(--fg);font-size:34px;margin-bottom:8px">${money(ts)}</span><span class="split"><i style="flex:${Math.max(0,tr)}"></i><u style="flex:${Math.max(0,ts-tr)}"></u></span><span style="display:flex;justify-content:space-between;gap:10px"><span>${dotc('var(--c0)')}Regular ${money(tr)}</span><span>${dotc('var(--c2)')}Not regular ${money(ts-tr)}</span></span></button>`:'';
  const menu=`<div class="menu">${spend||`<button class="mbtn" data-act="spend">${icon('pie')}<span><b>Spending</b><span>See where all your money goes</span></span></button>`}${unBtn(book().filter(t=>t.wait&&t.d.startsWith(lastYm())))}<button class="mbtn" data-act="payments">${icon('list')}<span><b>Payments</b><span>${store.pays().length?plural(store.pays().length,'recurring payment'):'Regular bills and subscriptions'}</span></span></button>${up.length?`<button class="mbtn" data-act="next">${icon('cal')}<span><b>Next up</b><span>${esc(up[0].p.name)}, ${inDays(up[0].t).toLowerCase()}</span></span></button>`:''}<button class="mbtn" data-act="accounts">${icon('card')}<span><b>Accounts</b><span>${store.accts().length?plural(store.accts().length,'account'):'Where the money comes from'}</span></span></button><button class="mbtn" data-act="import">${icon('pdf')}<span><b>Import</b><span>Transactions from your bank</span></span></button></div>`;
- if(!store.pays().length&&!book().length&&!goals().length)return head+`<div class="card empty"><b>This little piggy is empty</b>Add your rent, power, phone or subscriptions and SNOUT works out what they cost you each week, 2 weeks, month and year. Or import a CSV from your bank and it finds them for you.</div>${menu}${dock('+ Add payment','new')}`;
+ if(!store.pays().length&&!book().length&&!goals().length)return head+`<div class="card empty"><b>This little piggy is empty</b>Add your rent, power, phone or subscriptions and SNOUT works out what they cost you each week, 2 weeks, month and year. Or import a CSV from your bank and it finds them for you.</div>${menu}`;
  const R=homeRange(),RL=inRange(R),old=book().at(-1);
- return head+perSeg()+`${old?`<div class="mon hmon"><button class="back" id="hprev" data-act="hper" data-k="-1" aria-label="Earlier" ${old.day>=R[0]?'disabled':''}>${icon('back')}</button><b>${esc(rangeName(R))}</b><button class="back" id="hnext" data-act="hper" data-k="1" aria-label="Later" ${S.hp>=0?'disabled':''}>${icon('fwd')}</button></div>`:'<div style="height:12px"></div>'}${old?spentBox(R,RL):asideBox(cnt,sum)}${menu}${dock('+ Add payment','new')}`;
+ return head+perSeg()+`${old?`<div class="mon hmon"><button class="back" id="hprev" data-act="hper" data-k="-1" aria-label="Earlier" ${old.day>=R[0]?'disabled':''}>${icon('back')}</button><b>${esc(rangeName(R))}</b><button class="back" id="hnext" data-act="hper" data-k="1" aria-label="Later" ${S.hp>=0?'disabled':''}>${icon('fwd')}</button></div>`:'<div style="height:12px"></div>'}${old?spentBox(R,RL):asideBox(cnt,sum)}${menu}`;
 }
 function vPayments(){
  const all=store.pays(),chips=[['all','All']],seen=new Set(['all']),cc=all.filter(p=>p.how==='cc'),oneCard=cc.length&&new Set(cc.map(p=>p.acct)).size===1&&isCard(acct(cc[0].acct));
@@ -702,11 +710,11 @@ function vPayments(){
  const nd=new Map(L.map(p=>[p,nextDate(p)??Infinity]));
  L.sort((a,b)=>(!!a.paused-!!b.paused)||(S.sort==='amt'?yearly(b)-yearly(a):S.sort==='name'?String(a.name).localeCompare(String(b.name)):nd.get(a)-nd.get(b)));
  const P=PER[S.per],on=L.filter(p=>!p.paused);
- if(!all.length)return bar('Payments')+`<div class="empty"><b>No payments yet</b>Add the first one below.</div>${dock('+ Add payment','new')}`;
- return bar('Payments')+perSeg()+`<div class="chips" role="group" aria-label="Account">${chips.map(([k,n])=>`<button class="chip" id="filter-${esc(k)}" data-act="filter" data-k="${esc(k)}" aria-pressed="${k===S.filter}">${esc(n)}</button>`).join('')}</div>
+ if(!all.length)return bar('Payments')+`<div class="empty"><b>No payments yet</b>Add the first one below.</div><button class="btn pri" id="addpay" data-act="new">+ Add payment</button>`;
+ return bar('Payments')+`<button class="btn pri" style="margin-bottom:14px" id="addpay" data-act="new">+ Add payment</button>`+perSeg()+`<div class="chips" role="group" aria-label="Account">${chips.map(([k,n])=>`<button class="chip" id="filter-${esc(k)}" data-act="filter" data-k="${esc(k)}" aria-pressed="${k===S.filter}">${esc(n)}</button>`).join('')}</div>
  <div class="card real" style="padding:14px"><span>${plural(on.length,'payment')}, each ${P.each}</span><b>${money(total(on))}</b></div>
  <div class="sec"><h2>Sort by</h2></div>${seg('sort',[['due','Next due'],['amt','Biggest'],['name','Name']],S.sort)}
- ${L.length?`<div class="card list" style="margin-top:12px">${L.map(p=>`<button class="row ${p.paused?'off':''}" data-act="edit" data-k="${esc(p.id)}"><span class="t"><b class="n">${esc(p.name)}</b><small>${dot(acct(p.acct))}${esc(acctName(p))}${howName(p)?' · '+howName(p):''}</small><small>${p.paused?'Paused':'Next '+(nd.get(p)<Infinity?fmtD(nd.get(p),{weekday:'short',day:'numeric',month:'short'}):'date not set')}</small></span><span class="r"><span class="v">${money(per(p))}</span><small>${money(p.amount)} ${(FREQ[p.freq]?.n||'').toLowerCase()}</small></span></button>`).join('')}</div>`:'<div class="empty">No payments from this account.</div>'}${dock('+ Add payment','new')}`;
+ ${L.length?`<div class="card list" style="margin-top:12px">${L.map(p=>`<button class="row ${p.paused?'off':''}" data-act="edit" data-k="${esc(p.id)}"><span class="t"><b class="n">${esc(p.name)}</b><small>${dot(acct(p.acct))}${esc(acctName(p))}${howName(p)?' · '+howName(p):''}</small><small>${p.paused?'Paused':'Next '+(nd.get(p)<Infinity?fmtD(nd.get(p),{weekday:'short',day:'numeric',month:'short'}):'date not set')}</small></span><span class="r"><span class="v">${money(per(p))}</span><small>${money(p.amount)} ${(FREQ[p.freq]?.n||'').toLowerCase()}</small></span></button>`).join('')}</div>`:'<div class="empty">No payments from this account.</div>'}`;
 }
 function vPay(){
  const d=S.draft,A=store.accts(),isNew=d.acct==='new'||!A.length;
@@ -770,7 +778,7 @@ function clean(I){
   if(x.kind==='acct'&&str(x.name))out[id]={id,kind:'acct',name:str(x.name,40),color:(+x.color||0)%6,...(typeof x.card==='boolean'&&{card:x.card}),...(str(x.feed)&&day(x.feedFrom)&&{feed:str(x.feed),feedFrom:x.feedFrom,...(day(x.feedTo)&&{feedTo:x.feedTo})}),...(Array.isArray(x.refs)&&{refs:x.refs.filter(v=>/^\d{4,5}$/.test(v)).slice(0,20)})};
   else if(x.kind==='pay'&&str(x.name)&&+x.amount>0&&Object.hasOwn(FREQ,x.freq)&&day(x.date))out[id]={id,kind:'pay',name:str(x.name,60),amount:+x.amount,freq:x.freq,date:x.date,acct:str(x.acct),paused:!!x.paused,how:how(x.how),cat:str(x.cat),key:str(x.key),fix:!!x.fix,...(x.ok&&{ok:1})};
   else if(x.kind==='tx'&&Array.isArray(x.tx))out[id]={id,kind:'tx',acct:str(x.acct),ym:str(x.ym,7),tx:x.tx.filter(t=>t&&day(t.d)&&Number.isFinite(t.a)&&str(t.n)&&str(t.i)).map(t=>{const o={i:str(t.i),d:t.d,a:t.a,n:str(t.n),h:how(t.h)};if(str(t.y))o.y=str(t.y);if(str(t.c))o.c=str(t.c);if(how(t.o))o.o=t.o;if(t.r)o.r=1;if(t.one)o.one=1;if(str(t.to))o.to=str(t.to);if(str(t.f))o.f=str(t.f);if(t.s==='ig'||t.s==='of')o.s=t.s;return o;})};
-  else if(x.kind==='cfg'&&id==='cfg')out.cfg={id,kind:'cfg',cats:(Array.isArray(x.cats)?x.cats:[]).filter(c=>str(c?.k)&&str(c.n)).map(c=>({k:str(c.k),n:str(c.n,30)})),rules:(Array.isArray(x.rules)?x.rules:[]).filter(q=>str(q?.k)).map(q=>({k:str(q.k),...(str(q.c)&&{c:str(q.c)}),...(how(q.h)&&{h:q.h}),...(['in','x'].includes(q.i)&&{i:q.i})})),fav:(Array.isArray(x.fav)?x.fav:[]).filter(v=>str(v)),csort:x.csort==='az'?'az':'n',ssort:['c','az'].includes(x.ssort)?x.ssort:'v',prof:PROF[x.prof]?x.prof:'std',psets:Object.fromEntries(Object.keys(PROF).filter(k=>PROF[k].B&&x.psets?.[k]).map(k=>{const q=x.psets[k],mp=o=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([a,b])=>str(a)&&PROF[k].B.some(z=>z[0]===b)));return [k,{m:mp(q.m),a:mp(q.a),...(+q.inc?.a>0&&Object.hasOwn(PER,q.inc.p)&&{inc:{a:+q.inc.a,p:q.inc.p}})}];})),goals:(Array.isArray(x.goals)?x.goals:[]).filter(g=>str(g?.k)&&+g.a>0&&Object.hasOwn(PER,g.p)).map(g=>({k:str(g.k),a:+g.a,p:g.p})),links:(Array.isArray(x.links)?x.links:[]).filter(l=>str(l?.k)&&str(l.f)&&str(l.to)).map(l=>({k:str(l.k),f:str(l.f),a:+l.a||0,to:str(l.to),...(l.in&&{in:1})})),no:(Array.isArray(x.no)?x.no:[]).filter(v=>typeof v==='string')};
+  else if(x.kind==='cfg'&&id==='cfg')out.cfg={id,kind:'cfg',cats:(Array.isArray(x.cats)?x.cats:[]).filter(c=>str(c?.k)&&str(c.n)).map(c=>({k:str(c.k),n:str(c.n,30)})),rules:(Array.isArray(x.rules)?x.rules:[]).filter(q=>str(q?.k)).map(q=>({k:str(q.k),...(str(q.c)&&{c:str(q.c)}),...(how(q.h)&&{h:q.h}),...(['in','x'].includes(q.i)&&{i:q.i})})),fav:(Array.isArray(x.fav)?x.fav:[]).filter(v=>str(v)),csort:x.csort==='az'?'az':'n',ssort:['c','az'].includes(x.ssort)?x.ssort:'v',...(CUT[x.cut?.p]&&{cut:{p:x.cut.p,...(day(x.cut.d)&&{d:x.cut.d})}}),prof:PROF[x.prof]?x.prof:'std',psets:Object.fromEntries(Object.keys(PROF).filter(k=>PROF[k].B&&x.psets?.[k]).map(k=>{const q=x.psets[k],mp=o=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([a,b])=>str(a)&&PROF[k].B.some(z=>z[0]===b)));return [k,{m:mp(q.m),a:mp(q.a),...(+q.inc?.a>0&&Object.hasOwn(PER,q.inc.p)&&{inc:{a:+q.inc.a,p:q.inc.p}})}];})),goals:(Array.isArray(x.goals)?x.goals:[]).filter(g=>str(g?.k)&&+g.a>0&&Object.hasOwn(PER,g.p)).map(g=>({k:str(g.k),a:+g.a,p:g.p})),links:(Array.isArray(x.links)?x.links:[]).filter(l=>str(l?.k)&&str(l.f)&&str(l.to)).map(l=>({k:str(l.k),f:str(l.f),a:+l.a||0,to:str(l.to),...(l.in&&{in:1})})),no:(Array.isArray(x.no)?x.no:[]).filter(v=>typeof v==='string')};
  }
  return {...out};
 }
@@ -984,7 +992,7 @@ const ACT={...FEEDS,
  movewho(k){const L=unsorted().filter(t=>t.key===k),F=linksFor(L);sheet({links:F,name:nice(L[0].n),from:F.length===1?[F[0].f]:[]});},
  movepay(){const p=store.items[S.draft.id],L=book().filter(t=>t.reg?.id===p.id),F=linksFor(L,p.fix?p.amount:0);if(!F.length)F.push({k:p.key||payee(p.name),f:p.acct,a:p.fix?p.amount:0});sheet({links:F,pay:p.id,name:p.name,from:F.length===1?[F[0].f]:[]});},
  moveto:moveTo,moveout(){const o=S.sheet;S.sheet=null;if(o.tx){S.tx.cat='x';S.tx.to='';return render();}incFrom(o.inc,'');},movenew:moveNew,shut,fopen(k){const f=S.imp.q[k];f.open=!f.open;render();},
- csvcard(k){const [i,v]=k.split('|');S.imp.q[i].card=v==='1';render();},csvsave:csvSave,kind(k){S.draft.card=k==='1';render();},
+ csvcard(k){const [i,v]=k.split('|');S.imp.q[i].card=v==='1';render();},csvsave:csvSave,async cut(k){if(!await saveCfg({cut:{...cfg().cut,p:k}}))toast('Could not save. Try again.');render();},kind(k){S.draft.card=k==='1';render();},
  asktx(){S.confirm='tx';render();},async deltx(){S.busy=true;for(const d of Object.values(store.items).filter(d=>d.kind==='tx'&&d.acct===S.draft.id))if(!await store.del(d.id))return fail('Could not remove them all. Try again.');S.busy=false;S.confirm=false;render();toast('Transactions removed');},
  oink(){const l=document.getElementById('logo');l.classList.remove('oink');void l.offsetWidth;l.classList.add('oink');toast('Oink!');},
  back,import(){S.imp={stage:'pick'};go('import');},impcancel(){S.imp={stage:'pick'};S.err='';render();scrollTo(0,0);},
@@ -1028,7 +1036,7 @@ document.addEventListener('input',e=>{const t=e.target,x=S.view==='sort'?S.un?.i
  if(t.dataset?.up){S.up[t.dataset.up]=t.value;return;}
  if(t.id==='nc'){S.ncv=t.value;return;}
  const f=e.target.dataset?.f;if(f&&S.draft){S.draft[f]=e.target.value;if(f==='acct')render();}});
-document.addEventListener('change',e=>{if(e.target.dataset?.up)render();else if(e.target.id==='csvs'&&e.target.files.length)openCsv([...e.target.files]);else if(e.target.id==='restore'&&e.target.files.length)readBackup(e.target.files[0]);else if(/^un-(name|amount)$/.test(e.target.id))setTimeout(render,150);});
+document.addEventListener('change',e=>{if(e.target.id==='cutd')saveCfg({cut:{p:'d',d:e.target.value}}).then(render);else if(e.target.dataset?.up)render();else if(e.target.id==='csvs'&&e.target.files.length)openCsv([...e.target.files]);else if(e.target.id==='restore'&&e.target.files.length)readBackup(e.target.files[0]);else if(/^un-(name|amount)$/.test(e.target.id))setTimeout(render,150);});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.sheet)shut();else if(e.key==='Enter'&&e.target.id==='nc'){e.preventDefault();ACT.ncadd();}else if(e.key==='Enter'&&e.target.id==='mvnew'){e.preventDefault();moveNew();}else if(e.key==='Enter'&&e.target.id==='ncs'){e.preventDefault();catNew();}});
 document.addEventListener('submit',e=>{e.preventDefault();if(!S.busy)S.view==='acct'?saveAcct():savePay();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoSync();if(!document.hidden&&!['pay','acct','import','tx','sort','cats'].includes(S.view))render();});

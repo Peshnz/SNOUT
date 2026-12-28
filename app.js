@@ -101,7 +101,8 @@ const saveCfg=p=>store.put({...cfg(),...p,id:'cfg',kind:'cfg'});
 const setRule=(k,p)=>{const L=(cfg().rules||[]).filter(r=>r.k!==k),o=(cfg().rules||[]).find(r=>r.k===k);return saveCfg({rules:[...L,{...o,...p,k}]});};
 /* A payee that is really one of your own accounts: k payee, f from account, a amount (0 = any), to the other account */
 const links=()=>cfg().links||[];
-const sameLink=(a,b)=>a.k===b.k&&a.f===b.f&&a.a===b.a;
+/* in: the payee is where money comes from, so 'to' is the account it left */
+const sameLink=(a,b)=>a.k===b.k&&a.f===b.f&&a.a===b.a&&!a.in===!b.in;
 const saveLinks=(add,drop=()=>false)=>saveCfg({links:[...links().filter(l=>!drop(l)&&!add.some(n=>sameLink(n,l))),...add]});
 /* One category for several payees at once; hands back what puts it right again */
 async function sortKeys(keys,c){
@@ -136,24 +137,30 @@ function book(){
  for(const doc of Object.values(store.items))if(doc.kind==='tx')for(const t of doc.tx||[]){const key=payee(t.n);L.push({...t,acct:doc.acct,doc:doc.id,key,day:parse(t.d),rule:rules.get(key)});}
  const pick=(...c)=>c.find(k=>k&&ok.has(k))||'',K=links();
  for(const t of L){
+  if(t.a<0&&!t.r&&(!t.c||t.c==='x'))t.link=t.to||K.find(l=>l.in&&l.k===t.key&&l.f===t.acct)?.to||'';
   if(t.a<=0)continue;
   t.reg=t.one||t.s?null:pays.find(({p,k,s})=>(!p.fix||Math.abs(p.amount-t.a)<.01)&&(p.key?k===t.key:s.length>2&&!k.startsWith('raw ')&&((' '+t.key+' ').includes(' '+k+' ')||norm(t.key).startsWith(s))))?.p||null;
-  if(!t.c||t.c==='x'){const M=K.filter(l=>l.k===t.key&&l.f===t.acct&&(!l.a||Math.abs(l.a-t.a)<.01));t.link=t.to||(M.find(l=>l.a)||M[0])?.to||'';if(t.link)t.reg=null;}
+  if(!t.c||t.c==='x'){const M=K.filter(l=>!l.in&&l.k===t.key&&l.f===t.acct&&(!l.a||Math.abs(l.a-t.a)<.01));t.link=t.to||(M.find(l=>l.a)||M[0])?.to||'';if(t.link)t.reg=null;}
  }
  /* Money that leaves one of your accounts and lands in another is a move, not spending. Linked accounts get first pick of the matches. */
  const ins=new Map(),range={};
  L.forEach(t=>{const g=range[t.acct]??=[t.day,t.day];g[0]=Math.min(g[0],t.day);g[1]=Math.max(g[1],t.day);if(t.a<0&&t.s!=='ig'){const c=Math.round(-t.a*100);ins.has(c)?ins.get(c).push(t):ins.set(c,[t]);}});
  const match=(t,fit)=>{let b=null,far=4*DAY;for(const i of ins.get(Math.round(t.a*100))||[]){const g=Math.abs(i.day-t.day);if(!i.pair&&i.acct!==t.acct&&g<=far&&fit(i)&&(!b||g<far)){b=i;far=g;}}if(b){b.pair=t.pair=true;t.other=b.acct;b.other=t.acct;}};
  const free=t=>t.a>0&&t.s!=='ig'&&!t.pair&&(!t.c||t.c==='x')&&(t.link||((!t.rule?.c||t.rule.c==='x')&&!t.reg?.ok&&!EVERYDAY.includes(guessCat(t.n))));
- L.forEach(t=>{if(t.link&&t.s!=='ig')match(t,i=>i.acct===t.link);});
- L.forEach(t=>{if(free(t))match(t,i=>!i.r);});
+ L.forEach(t=>{if(t.a>0&&t.link&&t.s!=='ig')match(t,i=>i.acct===t.link&&(!i.link||i.link===t.acct));});
+ /* Money in that you've said came from another account: find the payment that left it */
+ L.forEach(t=>{if(t.a>0&&!t.pair&&t.s!=='ig'&&(!t.c||t.c==='x'))match(t,i=>i.link===t.acct&&(!t.link||t.link===i.acct));});
+ L.forEach(t=>{if(free(t))match(t,i=>!i.r&&(!i.link||i.link===t.acct));});
+ /* The other side of a linked transfer: the same sender into the same account is the same transfer */
+ const from=new Map();L.forEach(t=>{if(t.a<0&&t.pair){const k=t.acct+'|'+t.key,g=from.get(k)||{o:new Set(),n:0,sure:false};g.o.add(t.other);g.n++;if(t.link||K.some(l=>!l.in&&l.f===t.other&&l.to===t.acct))g.sure=true;from.set(k,g);}});
+ L.forEach(t=>{if(t.a>=0||t.pair||t.link||t.r||t.c||t.rule?.i)return;const g=from.get(t.acct+'|'+t.key);if(!g||g.o.size>1)return;const o=[...g.o][0],[a,b]=range[o];if(g.sure||(g.n>1&&(t.day<a-4*DAY||t.day>b+4*DAY)))t.link=o;});
  /* Matched twice or more: the same payee outside the dates imported for the other account is the same transfer */
  const seen=new Map();L.forEach(t=>{if(t.a>0&&t.pair){const k=t.acct+'|'+t.key,g=seen.get(k)||[];g.push(t.other);seen.set(k,g);}});
  L.forEach(t=>{if(!free(t)||t.link)return;const g=seen.get(t.acct+'|'+t.key);if(!g||g.length<2||g.some(o=>o!==g[0]))return;const [a,b]=range[g[0]];if(t.day<a-4*DAY||t.day>b+4*DAY)t.link=g[0];});
  const own=new Set(store.accts().map(a=>norm(a.name)));
  for(const t of L){
   if(!t.other)t.other=t.link||'';
-  t.cat=t.a>0?pick(t.c,(t.link||t.pair)&&'x',t.rule?.c,OWN.test(`${t.y||''} ${t.n}`)&&'x',t.reg?.cat,guessCat(t.n)):pick(t.c,t.r&&!t.pair?pick(t.rule?.c,guessCat(t.n)):pick(t.rule?.i,(t.pair||isCard(acct(t.acct))||own.has(norm(t.n))||OWN.test(`${t.y||''} ${t.n}`))&&'x','in'));
+  t.cat=t.a>0?pick(t.c,(t.link||t.pair)&&'x',t.rule?.c,OWN.test(`${t.y||''} ${t.n}`)&&'x',t.reg?.cat,guessCat(t.n)):pick(t.c,t.r&&!t.pair?pick(t.rule?.c,guessCat(t.n)):pick(t.rule?.i,(t.pair||t.link||isCard(acct(t.acct))||own.has(norm(t.n))||OWN.test(`${t.y||''} ${t.n}`))&&'x','in'));
   t.how=t.o||t.rule?.h||t.h||'';t.base=t.cat;if(t.s==='ig'){t.cat='ig';t.reg=null;}t.on=!['x','in','ig'].includes(t.cat);
  }
  bookRev=store.rev;bookL=L.sort((a,b)=>b.day-a.day);
@@ -366,7 +373,7 @@ function vTx(){
  const t=S.tx,n=book().filter(x=>x.key===t.key&&x.a>0).length,out=t.a>0;
  return bar(out?'Payment':'Money in')+`<div class="card sum"><b class="n" style="overflow-wrap:anywhere">${esc(t.n)}</b><div class="big" style="margin-bottom:4px">${money(Math.abs(t.a))}</div><p class="hint">${esc(fmtD(parse(t.d),{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}<br>${esc(acct(t.acct)?.name||'No account')}</p></div>
  <div class="f"><span class="lbl">Count this ${out?'payment':'money'}?</span>${seg('txs',[['no','Normal'],['of','One-off'],['ig','Ignore']],t.s||'no')}<p class="hint">${t.s==='ig'?`Left out of income, spending, averages and budgets. It stays in your list so you can bring it back.`:t.s==='of'?`Counts in ${esc(ymName(t.d.slice(0,7),{month:'long'}))}, but not in your averages or the income your buckets are based on.`:'Counts everywhere as usual.'} Only changes this one.</p></div>
- ${t.s==='ig'?'':`<div class="f"><span class="lbl">What was it for?</span>${catBtn('cattx','tx',t.cat==='x'||t.cat==='in'?'':t.cat,'Choose a category')}<div class="chips" style="margin:0">${(out?[['x',t.cat==='x'&&acct(t.to)?'Transfer to '+acct(t.to).name:'Transfer']]:[['in','Income'],['x','Transfer']]).map(([k,n])=>`<button type="button" class="chip" id="cat-${k}" data-act="txcat" data-k="${k}" aria-pressed="${t.cat===k}">${esc(n)}</button>`).join('')}</div></div>
+ ${t.s==='ig'?'':`<div class="f"><span class="lbl">What was it for?</span>${catBtn('cattx','tx',t.cat==='x'||t.cat==='in'?'':t.cat,'Choose a category')}<div class="chips" style="margin:0">${(out?[['x',t.cat==='x'&&acct(t.to)?'Transfer to '+acct(t.to).name:'Transfer']]:[['in','Income'],['x',t.cat==='x'&&acct(t.to)?'Transfer from '+acct(t.to).name:'Transfer']]).map(([k,n])=>`<button type="button" class="chip" id="cat-${k}" data-act="txcat" data-k="${k}" aria-pressed="${t.cat===k}">${esc(n)}</button>`).join('')}</div></div>
  <div class="f"><span class="lbl">How was it paid?</span><div class="chips" style="margin:0" role="group" aria-label="How it was paid">${Object.entries(HOW).map(([k,h])=>`<button class="chip" id="how-${k}" data-act="txhow" data-k="${k}" aria-pressed="${t.how===k}">${h}</button>`).join('')}</div></div>
  ${out&&n>1?`<div class="f"><span class="lbl">Change</span>${seg('txall',[['1',`All ${n} from here`],['0','Just this one']],t.all?'1':'0')}</div>`:''}
  ${out?`<label class="f"><span class="lbl">Regular payment</span><select class="t-in" id="txreg" data-x="regId"><option value="">No</option>${store.pays().sort((a,b)=>a.name.localeCompare(b.name)).map(p=>`<option value="${esc(p.id)}" ${t.regId===p.id?'selected':''}>${esc(p.name)}, ${FREQ[p.freq]?.n.toLowerCase()||''}</option>`).join('')}<option value="new" ${t.regId==='new'?'selected':''}>+ Make it a new regular payment</option></select></label>`:''}`}
@@ -374,9 +381,9 @@ function vTx(){
 }
 async function saveTx(){
  const t=S.tx,o=book().find(x=>x.i===t.i);if(!o)return back();
- const bad='Could not save. This device may be out of space.',all=t.all&&t.a>0,move=t.cat==='x'&&t.a>0,cat=t.cat!==o.base||(move&&t.to!==(o.other||'')),how=t.how!==o.how,reg=t.regId!==(o.reg?.id||'');
+ const bad='Could not save. This device may be out of space.',all=t.all&&t.a>0,move=t.cat==='x',cat=t.cat!==o.base||(move&&t.to!==(o.other||'')),how=t.how!==o.how,reg=t.regId!==(o.reg?.id||'');
  S.busy=true;S.err='';render();
- if(all&&cat){const F=linksFor(book().filter(x=>x.a>0&&x.key===t.key&&x.acct!==t.to));if(!await saveLinks(move&&t.to?F.map(l=>({...l,to:t.to})):[],l=>l.k===t.key))return fail(bad);}
+ if(all&&cat){const F=linksFor(book().filter(x=>x.a>0&&x.key===t.key&&x.acct!==t.to));if(!await saveLinks(move&&t.to?F.map(l=>({...l,to:t.to})):[],l=>!l.in&&l.k===t.key))return fail(bad);}
  if(all&&((cat&&!move)||how)&&!await setRule(t.key,{...(cat&&!move&&{c:t.cat}),...(how&&{h:t.how})}))return fail(bad);
  const n={...store.items[t.doc].tx.find(x=>x.i===t.i)},was=JSON.stringify(n);
  if(cat){delete n.to;if(all)delete n.c;else{n.c=t.cat;if(move&&t.to)n.to=t.to;}}if(how)all?delete n.o:n.o=t.how;
@@ -443,7 +450,7 @@ function shut(){S.sheet=null;render();}
 function drawSheet(){
  const o=S.sheet;$app.inert=!!o;if(!o){$sheet.textContent='';return;}
  if(o.prof)return drawProf();if(o.pick)return drawCats(o);if(o.same)return drawSame(o);
- $sheet.innerHTML=`<div class="shade" data-act="shut"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Transfer to"><div class="sec" style="margin:0 0 6px"><h2>Transfer to</h2><button class="lnk" data-act="shut">Cancel</button></div><p class="hint" style="margin-bottom:6px;overflow-wrap:anywhere">${esc(o.name)}</p>${store.accts().filter(a=>!o.from.includes(a.id)).map(a=>`<button class="row" data-act="moveto" data-k="${esc(a.id)}"><span class="t"><b class="n">${dot(a)}${esc(a.name)}</b></span></button>`).join('')}<div class="ncb"><input class="t-in" id="mvnew" maxlength="40" placeholder="New account name" aria-label="New account name" autocomplete="off"><button class="btn pri" data-act="movenew">Add</button></div></div>`;
+ $sheet.innerHTML=`<div class="shade" data-act="shut"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Transfer ${o.in?'from':'to'}"><div class="sec" style="margin:0 0 6px"><h2>Transfer ${o.in?'from':'to'}</h2><button class="lnk" data-act="shut">Cancel</button></div><p class="hint" style="margin-bottom:6px;overflow-wrap:anywhere">${esc(o.name)}</p>${store.accts().filter(a=>!o.from.includes(a.id)).map(a=>`<button class="row" data-act="moveto" data-k="${esc(a.id)}"><span class="t"><b class="n">${dot(a)}${esc(a.name)}</b></span></button>`).join('')}<div class="ncb"><input class="t-in" id="mvnew" maxlength="40" placeholder="New account name" aria-label="New account name" autocomplete="off"><button class="btn pri" data-act="movenew">Add</button></div>${o.in?'<button class="lnk" data-act="moveout">Another account of mine that isn\'t in SNOUT</button>':''}</div>`;
 }
 function drawCats(o){
  const y=$sheet.querySelector('.sheet')?.scrollTop||0,f=document.activeElement?.id;
@@ -494,8 +501,15 @@ async function moveNew(){
  if(!acct(a.id)&&!await store.put(a))return toast('Could not save. This device may be out of space.');
  moveTo(a.id);
 }
+/* Money in from one of your own accounts. Without an account it's still a transfer, just not matched. */
+async function incFrom(key,id){
+ const was=matched(),F=id?[...new Set(book().filter(t=>t.a<0&&t.key===key&&t.acct!==id).map(t=>t.acct))]:[],o=(cfg().rules||[]).find(q=>q.k===key);
+ const ok=await saveCfg({rules:[...(cfg().rules||[]).filter(q=>q.k!==key),{...o,k:key,i:'x'}],links:[...links().filter(l=>!(l.in&&l.k===key)),...F.map(f=>({k:key,f,a:0,to:id,in:1}))]});
+ render();const n=matched()-was;toast(ok?(id?`Transfer from ${acct(id).name}${n>0?`, ${n} matched`:''}`:'Marked as transfer'):'Could not save. This device may be out of space.');
+}
 async function moveTo(id){
  const o=S.sheet,no=()=>toast('Could not save. This device may be out of space.');if(!o||!acct(id))return;S.sheet=null;
+ if(o.inc)return incFrom(o.inc,id);
  if(o.tx){S.tx.cat='x';S.tx.to=id;return render();}
  if(o.item){const x=o.item;if(!await unClear(x))return no();x.link={k:x.key,f:x.acct,a:x.fix?+x.orig:0,to:id};if(!await saveLinks([x.link]))return no();x.did='move';x.to=id;S.err='';return render();}
  if(!await saveLinks(o.links.map(l=>({...l,to:id}))))return no();
@@ -583,11 +597,11 @@ function versus(L,T,W){
 /* Who the money came from, with a way to say it was only moved from another of your accounts */
 function vIncome(){
  const R=homeRange(),L=inRange(R).filter(t=>t.a<0&&['in','x','ig'].includes(t.cat)),G=new Map();
- L.forEach(t=>{const g=G.get(t.key)||{k:t.key,n:nice(t.n),v:0,i:0,c:0,ig:0};g.c++;if(t.cat==='ig')g.ig++;else g.v-=t.a;if(t.cat==='in')g.i-=t.a;G.set(t.key,g);});
+ L.forEach(t=>{const g=G.get(t.key)||{k:t.key,n:nice(t.n),v:0,i:0,c:0,ig:0,o:new Set()};g.c++;if(t.cat==='ig')g.ig++;else g.v-=t.a;if(t.cat==='in')g.i-=t.a;if(t.cat==='x')g.o.add(acct(t.other)?t.other:'');G.set(t.key,g);});
  const A=[...G.values()].sort((a,b)=>b.v-a.v);
  return bar('Income')+`<div class="card sum"><div class="lbl" style="margin-top:0">${esc(rangeName(R))}</div><div class="big" style="margin-bottom:0">${money(incomeOf(L))}</div></div>
- <p class="hint" style="margin-bottom:12px">Tap Transfer on any money that came from your own accounts. It won't count as income. Open the payments to change just one, or ignore it.</p>
- ${A.length?A.map((g,i)=>{const on=S.isee===g.k,T=on?L.filter(t=>t.key===g.k):[];return `<div class="card"><div class="real" style="border:0;padding:0 0 10px"><span><b class="n" style="font:600 16px var(--body);white-space:normal;overflow-wrap:anywhere">${esc(g.n)}</b><button class="see" id="isee-${i}" data-act="isee" data-k="${esc(g.k)}" aria-expanded="${on}"><span>${plural(g.c,'payment')}${g.ig?`, ${g.ig===g.c?'':g.ig+' '}ignored`:''}</span>${icon('fwd')}</button></span><b>${money(g.v)}</b></div>${on?`<div class="seen">${T.slice(0,100).map(t=>txRow(t).replace('<small>',`<small>${esc(acct(t.acct)?.name||'No account')} · `)).join('')}</div>`:''}<div class="seg" role="group" aria-label="${esc(g.n)}">${[['in','Income'],['x','Transfer']].map(([k,n])=>`<button id="inc-${i}-${k}" data-act="incset" data-k="${k}|${esc(g.k)}" aria-pressed="${g.c>g.ig&&(g.i>0)===(k==='in')}">${n}</button>`).join('')}</div></div>`;}).join(''):'<div class="empty">No money in for this time.</div>'}`;
+ <p class="hint" style="margin-bottom:12px">Tap Transfer on any money that came from your own accounts and pick which one. SNOUT then matches both sides, so neither counts. Open the payments to change just one, or ignore it.</p>
+ ${A.length?A.map((g,i)=>{const on=S.isee===g.k,T=on?L.filter(t=>t.key===g.k):[];return `<div class="card"><div class="real" style="border:0;padding:0 0 10px"><span><b class="n" style="font:600 16px var(--body);white-space:normal;overflow-wrap:anywhere">${esc(g.n)}</b><button class="see" id="isee-${i}" data-act="isee" data-k="${esc(g.k)}" aria-expanded="${on}"><span>${plural(g.c,'payment')}${g.ig?`, ${g.ig===g.c?'':g.ig+' '}ignored`:''}</span>${icon('fwd')}</button></span><b>${money(g.v)}</b></div>${on?`<div class="seen">${T.slice(0,100).map(t=>txRow(t).replace('<small>',`<small>${esc(acct(t.acct)?.name||'No account')} · `)).join('')}</div>`:''}<div class="seg" role="group" aria-label="${esc(g.n)}">${[['in','Income'],['x',g.i<=0&&g.o.size===1&&acct([...g.o][0])?'From '+esc(acct([...g.o][0]).name):'Transfer']].map(([k,n])=>`<button id="inc-${i}-${k}" data-act="incset" data-k="${k}|${esc(g.k)}" aria-pressed="${g.c>g.ig&&(g.i>0)===(k==='in')}">${n}</button>`).join('')}</div></div>`;}).join(''):'<div class="empty">No money in for this time.</div>'}`;
 }
 /* One category: spent as the bar, its budget as the thin line under it, both on the same scale */
 function catRow(g,c,max){
@@ -756,7 +770,7 @@ function clean(I){
   if(x.kind==='acct'&&str(x.name))out[id]={id,kind:'acct',name:str(x.name,40),color:(+x.color||0)%6,...(typeof x.card==='boolean'&&{card:x.card}),...(str(x.feed)&&day(x.feedFrom)&&{feed:str(x.feed),feedFrom:x.feedFrom,...(day(x.feedTo)&&{feedTo:x.feedTo})}),...(Array.isArray(x.refs)&&{refs:x.refs.filter(v=>/^\d{4,5}$/.test(v)).slice(0,20)})};
   else if(x.kind==='pay'&&str(x.name)&&+x.amount>0&&Object.hasOwn(FREQ,x.freq)&&day(x.date))out[id]={id,kind:'pay',name:str(x.name,60),amount:+x.amount,freq:x.freq,date:x.date,acct:str(x.acct),paused:!!x.paused,how:how(x.how),cat:str(x.cat),key:str(x.key),fix:!!x.fix,...(x.ok&&{ok:1})};
   else if(x.kind==='tx'&&Array.isArray(x.tx))out[id]={id,kind:'tx',acct:str(x.acct),ym:str(x.ym,7),tx:x.tx.filter(t=>t&&day(t.d)&&Number.isFinite(t.a)&&str(t.n)&&str(t.i)).map(t=>{const o={i:str(t.i),d:t.d,a:t.a,n:str(t.n),h:how(t.h)};if(str(t.y))o.y=str(t.y);if(str(t.c))o.c=str(t.c);if(how(t.o))o.o=t.o;if(t.r)o.r=1;if(t.one)o.one=1;if(str(t.to))o.to=str(t.to);if(str(t.f))o.f=str(t.f);if(t.s==='ig'||t.s==='of')o.s=t.s;return o;})};
-  else if(x.kind==='cfg'&&id==='cfg')out.cfg={id,kind:'cfg',cats:(Array.isArray(x.cats)?x.cats:[]).filter(c=>str(c?.k)&&str(c.n)).map(c=>({k:str(c.k),n:str(c.n,30)})),rules:(Array.isArray(x.rules)?x.rules:[]).filter(q=>str(q?.k)).map(q=>({k:str(q.k),...(str(q.c)&&{c:str(q.c)}),...(how(q.h)&&{h:q.h}),...(['in','x'].includes(q.i)&&{i:q.i})})),fav:(Array.isArray(x.fav)?x.fav:[]).filter(v=>str(v)),csort:x.csort==='az'?'az':'n',ssort:['c','az'].includes(x.ssort)?x.ssort:'v',prof:PROF[x.prof]?x.prof:'std',psets:Object.fromEntries(Object.keys(PROF).filter(k=>PROF[k].B&&x.psets?.[k]).map(k=>{const q=x.psets[k],mp=o=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([a,b])=>str(a)&&PROF[k].B.some(z=>z[0]===b)));return [k,{m:mp(q.m),a:mp(q.a),...(+q.inc?.a>0&&Object.hasOwn(PER,q.inc.p)&&{inc:{a:+q.inc.a,p:q.inc.p}})}];})),goals:(Array.isArray(x.goals)?x.goals:[]).filter(g=>str(g?.k)&&+g.a>0&&Object.hasOwn(PER,g.p)).map(g=>({k:str(g.k),a:+g.a,p:g.p})),links:(Array.isArray(x.links)?x.links:[]).filter(l=>str(l?.k)&&str(l.f)&&str(l.to)).map(l=>({k:str(l.k),f:str(l.f),a:+l.a||0,to:str(l.to)})),no:(Array.isArray(x.no)?x.no:[]).filter(v=>typeof v==='string')};
+  else if(x.kind==='cfg'&&id==='cfg')out.cfg={id,kind:'cfg',cats:(Array.isArray(x.cats)?x.cats:[]).filter(c=>str(c?.k)&&str(c.n)).map(c=>({k:str(c.k),n:str(c.n,30)})),rules:(Array.isArray(x.rules)?x.rules:[]).filter(q=>str(q?.k)).map(q=>({k:str(q.k),...(str(q.c)&&{c:str(q.c)}),...(how(q.h)&&{h:q.h}),...(['in','x'].includes(q.i)&&{i:q.i})})),fav:(Array.isArray(x.fav)?x.fav:[]).filter(v=>str(v)),csort:x.csort==='az'?'az':'n',ssort:['c','az'].includes(x.ssort)?x.ssort:'v',prof:PROF[x.prof]?x.prof:'std',psets:Object.fromEntries(Object.keys(PROF).filter(k=>PROF[k].B&&x.psets?.[k]).map(k=>{const q=x.psets[k],mp=o=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([a,b])=>str(a)&&PROF[k].B.some(z=>z[0]===b)));return [k,{m:mp(q.m),a:mp(q.a),...(+q.inc?.a>0&&Object.hasOwn(PER,q.inc.p)&&{inc:{a:+q.inc.a,p:q.inc.p}})}];})),goals:(Array.isArray(x.goals)?x.goals:[]).filter(g=>str(g?.k)&&+g.a>0&&Object.hasOwn(PER,g.p)).map(g=>({k:str(g.k),a:+g.a,p:g.p})),links:(Array.isArray(x.links)?x.links:[]).filter(l=>str(l?.k)&&str(l.f)&&str(l.to)).map(l=>({k:str(l.k),f:str(l.f),a:+l.a||0,to:str(l.to),...(l.in&&{in:1})})),no:(Array.isArray(x.no)?x.no:[]).filter(v=>typeof v==='string')};
  }
  return {...out};
 }
@@ -953,7 +967,7 @@ const ACT={...FEEDS,
  mon(k){const n=ymAdd(S.sp.ym||lastYm(),k*S.sp.n);S.sp.ym=n>=lastYm()?'':n;render();},
  list(k){const i=k.indexOf('|'),t=k.slice(0,i),v=k.slice(i+1);S.tf={t,k:v,q:'',max:100,title:t==='all'?'All transactions':t==='off'?'Not counted':t==='reg'?(v==='1'?'Regular':'Not regular'):groups(inSpan().filter(x=>x.ct),t).find(g=>g.k===v)?.n||'Transactions'};go('txs');},
  more(){S.tf.max+=100;render();},tx(k){const t=book().find(x=>x.i===k);if(t){S.tx={i:t.i,doc:t.doc,d:t.d,a:t.a,n:t.n,key:t.key,acct:t.acct,cat:t.base,s:t.s||'',to:t.other||'',how:t.how,regId:t.reg?.id||'',all:!t.c&&t.a>0};go('tx');}},
- txcat(k){const t=S.tx;if(k==='x'&&t.a>0)return sheet({tx:1,name:nice(t.n),from:[t.acct]});t.cat=k;t.to='';render();},txhow(k){S.tx.how=k;render();},txall(k){S.tx.all=k==='1';render();},txs(k){S.tx.s=k==='no'?'':k;render();},savetx:saveTx,
+ txcat(k){const t=S.tx;if(k==='x')return sheet({tx:1,in:t.a<0,name:nice(t.n),from:[t.acct]});t.cat=k;t.to='';render();},txhow(k){S.tx.how=k;render();},txall(k){S.tx.all=k==='1';render();},txs(k){S.tx.s=k==='no'?'':k;render();},savetx:saveTx,
  sortout(){S.un={items:toAsk(),open:-1};go('sort');},cats(){go('cats');},ncadd:addCat,catset:catSet,catnew:catNew,
  async star(k){const f=favs();f.has(k)?f.delete(k):f.add(k);if(!await saveCfg({fav:[...f]}))toast('Could not save. Try again.');render();},
  async csort(k){await saveCfg({csort:k});render();},async ssort(k){await saveCfg({ssort:k});render();},
@@ -969,12 +983,16 @@ const ACT={...FEEDS,
  unmove(k){const x=S.un.items[k];sheet({item:x,name:`${x.name}, ${money(x.amount)}`,from:[x.acct]});},
  movewho(k){const L=unsorted().filter(t=>t.key===k),F=linksFor(L);sheet({links:F,name:nice(L[0].n),from:F.length===1?[F[0].f]:[]});},
  movepay(){const p=store.items[S.draft.id],L=book().filter(t=>t.reg?.id===p.id),F=linksFor(L,p.fix?p.amount:0);if(!F.length)F.push({k:p.key||payee(p.name),f:p.acct,a:p.fix?p.amount:0});sheet({links:F,pay:p.id,name:p.name,from:F.length===1?[F[0].f]:[]});},
- moveto:moveTo,movenew:moveNew,shut,fopen(k){const f=S.imp.q[k];f.open=!f.open;render();},
+ moveto:moveTo,moveout(){const o=S.sheet;S.sheet=null;if(o.tx){S.tx.cat='x';S.tx.to='';return render();}incFrom(o.inc,'');},movenew:moveNew,shut,fopen(k){const f=S.imp.q[k];f.open=!f.open;render();},
  csvcard(k){const [i,v]=k.split('|');S.imp.q[i].card=v==='1';render();},csvsave:csvSave,kind(k){S.draft.card=k==='1';render();},
  asktx(){S.confirm='tx';render();},async deltx(){S.busy=true;for(const d of Object.values(store.items).filter(d=>d.kind==='tx'&&d.acct===S.draft.id))if(!await store.del(d.id))return fail('Could not remove them all. Try again.');S.busy=false;S.confirm=false;render();toast('Transactions removed');},
  oink(){const l=document.getElementById('logo');l.classList.remove('oink');void l.offsetWidth;l.classList.add('oink');toast('Oink!');},
  back,import(){S.imp={stage:'pick'};go('import');},impcancel(){S.imp={stage:'pick'};S.err='';render();scrollTo(0,0);},
- income(){S.isee='';go('income');},isee(k){S.isee=S.isee===k?'':k;render();},async incset(k){const i=k.indexOf('|');if(!await setRule(k.slice(i+1),{i:k.slice(0,i)}))toast('Could not save. This device may be out of space.');render();},
+ income(){S.isee='';go('income');},isee(k){S.isee=S.isee===k?'':k;render();},async incset(k){
+  const i=k.indexOf('|'),key=k.slice(i+1),L=book().filter(t=>t.a<0&&t.key===key),A=[...new Set(L.map(t=>t.acct))];
+  if(k.slice(0,i)==='x')return sheet({in:1,inc:key,name:nice(L[0].n),from:A.length===1?A:[]});
+  const o=(cfg().rules||[]).find(q=>q.k===key);
+  if(!await saveCfg({rules:[...(cfg().rules||[]).filter(q=>q.k!==key),{...o,k:key,i:'in'}],links:links().filter(l=>!(l.in&&l.k===key))}))toast('Could not save. This device may be out of space.');render();},
  prof(){sheet({prof:1});},async profset(k){S.sheet=null;S.bkt='';if(PROF[k]&&!await saveCfg({prof:k}))toast('Could not save. Try again.');render();},
  bkt(k){S.bkt=S.bkt===k?'':k;S.bsub='';render();},bsub(k){S.bsub=S.bsub===k?'':k;render();},bsave:bucketSave,
  buckets(){const q=pset(),i=q.inc?.a>0?String(+profIncome().toFixed(2)):'',m={};allCats().forEach(c=>m[c[0]]=bucketOf(c[0]));S.bk={inc:i,was:i,m,a:{...q.a}};go('buckets');},
@@ -1018,7 +1036,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoSync()
 /* The phone's back button goes back one screen instead of leaving the app */
 let guard=!!history.state?.g,skip=false;
 function syncBack(){if(S.view!=='home'&&!guard){history.pushState({g:1},'');guard=true;}else if(S.view==='home'&&guard){guard=false;skip=true;history.back();}}
-addEventListener('popstate',()=>{if(skip){skip=false;return;}guard=false;if(S.sheet)return shut();if(S.busy)return syncBack();if(S.view!=='home')back();});
+addEventListener('popstate',()=>{if(skip){skip=false;if(S.view!=='home'){guard=false;syncBack();}return;}guard=false;if(S.sheet)return shut();if(S.busy)return syncBack();if(S.view!=='home')back();});
 /* Saved in another tab: pick it up here */
 addEventListener('storage',e=>{if(e.key===KEY){store.load();if(!['pay','acct','import','tx','sort','cats','backup'].includes(S.view))render();}});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});

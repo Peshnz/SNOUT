@@ -52,6 +52,8 @@ try{const p=localStorage.getItem(PKEY);if(PER[p])S.per=p;S.pieOpen=localStorage.
 const live=()=>store.pays().filter(p=>!p.paused);
 const acct=id=>{const a=store.items[id];return a&&a.kind==='acct'?a:null;};
 const color=a=>a?`var(--c${(+a.color||0)%6})`:'var(--c5)';
+/* How it's paid, left out when it only repeats that the account is a credit card */
+const howName=p=>p.how==='cc'&&isCard(acct(p.acct))?'':HOW[p.how]||'';
 const acctName=p=>acct(p.acct)?.name||'No account';
 const yearly=p=>(+p.amount||0)*(FREQ[p.freq]?.y||0);
 const per=(p,k=S.per)=>yearly(p)/PER[k].y;
@@ -663,7 +665,7 @@ function spentBox(R,L){
 
 const upNext=()=>live().map(p=>({p,t:nextDate(p)})).filter(x=>x.t!=null).sort((a,b)=>a.t-b.t);
 const inDays=t=>{const d=(t-today())/DAY;return d<1?'Today':d===1?'Tomorrow':`In ${d} days`;};
-function vNext(){const up=upNext(),n=today();return bar('Next up')+(up.length?`<div class="card list">${up.map(({p,t})=>{const d=(t-n)/DAY;return `<button class="row" data-act="edit" data-k="${esc(p.id)}"><span class="day ${d<1?'now':''}"><b>${fmtD(t,{day:'numeric'})}</b><span>${fmtD(t,{month:'short'})}</span></span><span class="t"><b class="n">${esc(p.name)}</b><small>${inDays(t)} · ${esc(acctName(p))}</small>${p.how?`<small>${HOW[p.how]||''}</small>`:''}</span><span class="v">${money(p.amount)}</span></button>`;}).join('')}</div>`:'<div class="empty">Nothing coming up.</div>');}
+function vNext(){const up=upNext(),n=today();return bar('Next up')+(up.length?`<div class="card list">${up.map(({p,t})=>{const d=(t-n)/DAY;return `<button class="row" data-act="edit" data-k="${esc(p.id)}"><span class="day ${d<1?'now':''}"><b>${fmtD(t,{day:'numeric'})}</b><span>${fmtD(t,{month:'short'})}</span></span><span class="t"><b class="n">${esc(p.name)}</b><small>${inDays(t)} · ${esc(acctName(p))}</small>${howName(p)?`<small>${howName(p)}</small>`:''}</span><span class="v">${money(p.amount)}</span></button>`;}).join('')}</div>`:'<div class="empty">Nothing coming up.</div>');}
 function vHome(){
  const P=PER[S.per],L=live(),n=today(),end=windowEnd(S.per);
  let cnt=0,sum=0;L.forEach(p=>{const d=dates(p,n,end).length;cnt+=d;sum+=d*p.amount;});
@@ -677,10 +679,10 @@ function vHome(){
  return head+perSeg()+`${old?`<div class="mon hmon"><button class="back" id="hprev" data-act="hper" data-k="-1" aria-label="Earlier" ${old.day>=R[0]?'disabled':''}>${icon('back')}</button><b>${esc(rangeName(R))}</b><button class="back" id="hnext" data-act="hper" data-k="1" aria-label="Later" ${S.hp>=0?'disabled':''}>${icon('fwd')}</button></div>`:'<div style="height:12px"></div>'}${old?spentBox(R,RL):asideBox(cnt,sum)}${menu}${dock('+ Add payment','new')}`;
 }
 function vPayments(){
- const all=store.pays(),chips=[['all','All']],seen=new Set(['all']);
- for(const by of ['acct','how'])all.forEach(p=>{const [k,n]=PBY[by](p);if(!seen.has(k)&&k!=='how:'){seen.add(k);chips.push([k,n]);}});
+ const all=store.pays(),chips=[['all','All']],seen=new Set(['all']),cc=all.filter(p=>p.how==='cc'),oneCard=cc.length&&new Set(cc.map(p=>p.acct)).size===1&&isCard(acct(cc[0].acct));
+ for(const by of ['acct','how'])all.forEach(p=>{const [k,n]=PBY[by](p);if(!seen.has(k)&&k!=='how:'&&!(k==='how:cc'&&oneCard)){seen.add(k);chips.push([k,n]);}});
  const hit=(p,f)=>f==='all'||['acct','how','cat'].some(b=>PBY[b](p)[0]===f);
- if(!all.some(p=>hit(p,S.filter)))S.filter='all';
+ if(!all.some(p=>hit(p,S.filter))||(S.filter==='how:cc'&&oneCard))S.filter='all';
  if(!seen.has(S.filter))chips.push([S.filter,S.filter==='how:'?'Not set':PBY.cat(all.find(p=>hit(p,S.filter)))[1]]);
  const L=all.filter(p=>hit(p,S.filter));
  const nd=new Map(L.map(p=>[p,nextDate(p)??Infinity]));
@@ -690,7 +692,7 @@ function vPayments(){
  return bar('Payments')+perSeg()+`<div class="chips" role="group" aria-label="Account">${chips.map(([k,n])=>`<button class="chip" id="filter-${esc(k)}" data-act="filter" data-k="${esc(k)}" aria-pressed="${k===S.filter}">${esc(n)}</button>`).join('')}</div>
  <div class="card real" style="padding:14px"><span>${plural(on.length,'payment')}, each ${P.each}</span><b>${money(total(on))}</b></div>
  <div class="sec"><h2>Sort by</h2></div>${seg('sort',[['due','Next due'],['amt','Biggest'],['name','Name']],S.sort)}
- ${L.length?`<div class="card list" style="margin-top:12px">${L.map(p=>`<button class="row ${p.paused?'off':''}" data-act="edit" data-k="${esc(p.id)}"><span class="t"><b class="n">${esc(p.name)}</b><small>${dot(acct(p.acct))}${esc(acctName(p))}${HOW[p.how]?' · '+HOW[p.how]:''}</small><small>${p.paused?'Paused':'Next '+(nd.get(p)<Infinity?fmtD(nd.get(p),{weekday:'short',day:'numeric',month:'short'}):'date not set')}</small></span><span class="r"><span class="v">${money(per(p))}</span><small>${money(p.amount)} ${(FREQ[p.freq]?.n||'').toLowerCase()}</small></span></button>`).join('')}</div>`:'<div class="empty">No payments from this account.</div>'}${dock('+ Add payment','new')}`;
+ ${L.length?`<div class="card list" style="margin-top:12px">${L.map(p=>`<button class="row ${p.paused?'off':''}" data-act="edit" data-k="${esc(p.id)}"><span class="t"><b class="n">${esc(p.name)}</b><small>${dot(acct(p.acct))}${esc(acctName(p))}${howName(p)?' · '+howName(p):''}</small><small>${p.paused?'Paused':'Next '+(nd.get(p)<Infinity?fmtD(nd.get(p),{weekday:'short',day:'numeric',month:'short'}):'date not set')}</small></span><span class="r"><span class="v">${money(per(p))}</span><small>${money(p.amount)} ${(FREQ[p.freq]?.n||'').toLowerCase()}</small></span></button>`).join('')}</div>`:'<div class="empty">No payments from this account.</div>'}${dock('+ Add payment','new')}`;
 }
 function vPay(){
  const d=S.draft,A=store.accts(),isNew=d.acct==='new'||!A.length;

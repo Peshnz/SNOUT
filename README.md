@@ -2,7 +2,7 @@
 
 *Nose where it goes.* A piggy bank budgeting app that shows where your money goes.
 
-- Import transactions from your bank as CSV files, and see spending by category, payee, account and how it was paid.
+- Import transactions from your bank as CSV files, and see where your money goes by category. Moves between your own accounts are matched and left out.
 - Track regular payments separately, with weekly, 2 weekly, monthly and yearly totals.
 - Installs to your phone's home screen and works offline.
 

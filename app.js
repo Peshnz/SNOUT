@@ -254,14 +254,17 @@ function refOf(f,rows){
  const m=/(?<!\d)\d{2}-\d{4}-\d{7}-\d{2,3}(?!\d)/.exec(t)||/(?<!\d)\d{7}-\d{2,3}(?!\d)/.exec(t)||/(?:[\dx*]{4}[- ]?){3}\d{4}(?!\d)/i.exec(t);
  return m?m[0].replace(/\D/g,'').slice(-5):'';
 }
+/* The useful words in a file's name, for suggesting which account it is */
+const fileName=n=>String(n).replace(/\.[a-z]{2,4}$/i,'').replace(/[_\-.]+/g,' ').replace(/\([^)]*\)|\S*\d\S*/g,' ').replace(/\b(transactions?|export(ed)?|download(ed)?|statements?|history|csv|copy|from|to|jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)\b/gi,' ').replace(/\s+/g,' ').trim().slice(0,40);
+const byName=n=>{const f=norm(fileName(n));if(f.length<4)return '';const M=store.accts().filter(a=>{const k=norm(a.name);return k===f||(k.length>3&&(k.includes(f)||f.includes(k)));}),x=M.find(a=>norm(a.name)===f);return x?x.id:M.length===1?M[0].id:'';};
 async function openCsv(files){
  const q=[],A=store.accts();
  try{for(const f of files){const rows=csvRows(await f.text()),x={name:f.name,...csvSetup(rows)};x.ref=refOf(x,rows);q.push(x);}}catch(e){S.imp={stage:'pick',err:"That file couldn't be opened."};return render();}
  if(q.some(f=>!f.body.length)){S.imp={stage:'pick',err:'One of those files has no transactions in it.'};return render();}
- q.forEach(f=>Object.assign(f,csvFor(f),{acct:A.find(a=>f.ref&&a.refs?.includes(f.ref))?.id||(!A.length?'new':q.length===1&&A.length===1&&!(f.ref&&A[0].refs?.length)?A[0].id:'')}));
+ q.forEach(f=>Object.assign(f,csvFor(f),{acct:A.find(a=>f.ref&&a.refs?.includes(f.ref))?.id||byName(f.name)||(!A.length?'new':q.length===1&&A.length===1&&!(f.ref&&A[0].refs?.length)?A[0].id:'')}));
  S.imp={stage:'csv',q};S.err='';render();scrollTo(0,0);
 }
-const csvFor=f=>({newAcct:'',card:f.card||/visa|master|credit/i.test(f.name),flip:false,open:false});
+const csvFor=f=>({newAcct:fileName(f.name).length>2?fileName(f.name):'',card:f.card||/visa|master|credit/i.test(f.name),flip:false,open:false});
 const csvCard=f=>{const a=acct(f.acct);return a?a.card??(f.card||isCard(a)):f.card;};
 /* How far back to import: remembered for next time */
 const CUT={all:'Everything',3:'3 months',12:'1 year',d:'Date'};
@@ -273,14 +276,14 @@ function cutBar(){
  return `<div class="f"><span class="lbl">How far back?</span>${seg('cut',['all','3','12','d'].map(k=>[k,CUT[k]]),p)}${p==='d'?`<input class="t-in" type="date" id="cutd" aria-label="Import from" max="${iso(today())}" value="${esc(cfg().cut?.d||'')}">`:''}<p class="hint">${c?`Only payments from ${esc(fmtD(parse(c),{day:'numeric',month:'long',year:'numeric'}))} onwards.`:p==='d'?'Pick the earliest date to import.':'Every payment in the file.'}</p></div>`;
 }
 function vFile(f,i){
- const A=store.accts(),r=csvTx(f),nw=fresh(r.tx,acct(f.acct)?f.acct:''),D=r.tx.map(t=>t.d).sort(),d=x=>esc(fmtD(parse(x),{day:'numeric',month:'short'})),open=f.open||!r.all;
+ const A=store.accts(),r=csvTx(f),nw=fresh(r.tx,acct(f.acct)?f.acct:''),D=r.tx.map(t=>t.d).sort(),yr=D.length&&D[0].slice(0,4)!==iso(today()).slice(0,4),d=x=>esc(fmtD(parse(x),{day:'numeric',month:'short',...(yr&&{year:'numeric'})})),open=f.open||!r.all;
  const col=(k,l,none)=>`<label class="f"><span class="lbl">${l}</span><select class="t-in" id="map-${i}-${k}" data-q="${i}" data-m="${k}"><option value="-1">${none}</option>${Array.from({length:f.W},(_,j)=>`<option value="${j}" ${f.map[k]===j?'selected':''}>${esc(f.head?.[j]||'Column '+(j+1))} (${esc((f.body.find(b=>b[j])?.[j]||'empty').slice(0,18))})</option>`).join('')}</select></label>`;
- return `<div class="card">${r.all?`<div class="real" style="border:0;padding:0 0 12px"><span><b class="n">${nw.length?plural(nw.length,'new transaction'):'Nothing new'}</b><br>${D.length?`${d(D[0])} to ${d(D.at(-1))}`:'None in this time'}${r.cut?`<br>${plural(r.cut,'older payment')} left out`:''}</span><span style="text-align:right"><b>${money(sumA(nw.filter(t=>t.a>0)))}</b><br>out</span></div>`:'<p class="err">SNOUT can\'t tell which columns to use. Pick them below.</p>'}
+ return `<div class="card"><p class="fname">${esc(f.name)}</p>${r.all?`<div class="real" style="border:0;padding:0 0 12px"><span><b class="n">${nw.length?plural(nw.length,'new transaction'):'Nothing new'}</b><br>${D.length?`${d(D[0])} to ${d(D.at(-1))}`:'None in this time'}${r.cut?`<br>${plural(r.cut,'older payment')} left out`:''}</span><span style="text-align:right"><b>${money(sumA(nw.filter(t=>t.a>0)))}</b><br>out</span></div>`:'<p class="err">SNOUT can\'t tell which columns to use. Pick them below.</p>'}
  ${A.length?`<select class="t-in" id="csv-acct-${i}" data-q="${i}" data-c="acct" aria-label="Which account is ${esc(f.name)}?"><option value="">Which account is this?</option>${A.map(a=>`<option value="${esc(a.id)}" ${f.acct===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}<option value="new" ${f.acct==='new'?'selected':''}>+ New account</option></select>`:''}
  ${f.acct==='new'?`<input class="t-in" style="margin-top:8px" id="csv-new-${i}" data-q="${i}" data-c="newAcct" maxlength="40" placeholder="Name this account, e.g. Everyday" aria-label="Account name" autocomplete="off" value="${esc(f.newAcct)}">`:''}
  ${acct(f.acct)?.feed?'<p class="err" style="margin:10px 0 0">This account has a live feed. Importing a file as well can count payments twice.</p>':''}
  <button class="lnk" data-act="fopen" data-k="${i}" aria-expanded="${open}">${open?'Hide details':'Looks wrong?'}</button>
- ${open?`<p class="hint" style="overflow-wrap:anywhere">${esc(f.name)}${r.bad?`<br>${plural(r.bad,'line')} couldn't be read`:''}</p>${r.tx.slice(0,3).map(t=>txRow(t,1)).join('')}
+ ${open?`${r.bad?`<p class="hint">${plural(r.bad,'line')} couldn't be read</p>`:''}${r.tx.slice(0,3).map(t=>txRow(t,1)).join('')}
  ${acct(f.acct)?.card==null?`<div class="f" style="margin-top:14px"><span class="lbl">What kind?</span><div class="seg" role="group">${[[0,'Bank account'],[1,'Credit card']].map(([k,n])=>`<button id="csvcard-${i}-${k}" data-act="csvcard" data-k="${i}|${k}" aria-pressed="${!!k===!!csvCard(f)}">${n}</button>`).join('')}</div></div>`:''}
  <label class="chk"><input type="checkbox" id="csv-flip-${i}" data-q="${i}" data-c="flip" ${f.flip?'checked':''}>Money in and out are the wrong way round</label>
  ${col('date','Date','Choose')}${col('name','Paid to','Choose')}${col('amt','Amount','Separate columns')}${f.map.amt<0?col('out','Money out','None')+col('inn','Money in','None'):''}${col('type','Payment type','None')}`:''}</div>`;

@@ -2,7 +2,7 @@
 'use strict';
 /* ---------- Setup ---------- */
 const $app=document.getElementById('app'),$layer=document.getElementById('layer');
-const VER=23,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
+const VER=24,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
 /* How often a payment repeats: d = every n days, m = every n months, y = times a year */
 const FREQ={w1:{n:'Weekly',d:7,y:52},w2:{n:'2 weekly',d:14,y:26},w4:{n:'4 weekly',d:28,y:13},m1:{n:'Monthly',m:1,y:12},m2:{n:'2 monthly',m:2,y:6},m3:{n:'3 monthly',m:3,y:4},m6:{n:'6 monthly',m:6,y:2},y1:{n:'Yearly',m:12,y:1}};
 /* Views the summary can switch between */
@@ -47,7 +47,7 @@ const store={mode:'loading',items:{},rev:0,
 };
 
 /* ---------- State ---------- */
-const S={view:'home',stack:[],per:'w',filter:'all',sort:'due',draft:null,err:'',confirm:false,busy:false,hp:0,pieOpen:false,tf:null,pos:{},un:null,up:{p:'all',ym:'',from:'',to:''},sheet:null,ncv:''};
+const S={view:'home',stack:[],per:'w',filter:'all',sort:'due',draft:null,err:'',confirm:false,busy:false,hp:0,proj:false,ph:'3',pieOpen:false,tf:null,pos:{},un:null,up:{p:'all',ym:'',from:'',to:''},sheet:null,ncv:''};
 try{const p=localStorage.getItem(PKEY);if(PER[p])S.per=p;S.pieOpen=localStorage.getItem(OKEY)==='1';}catch(e){}
 const live=()=>{const mv=moved();return store.pays().filter(p=>!p.paused&&!mv.has(p.id));};
 const acct=id=>{const a=store.items[id];return a&&a.kind==='acct'?a:null;};
@@ -489,7 +489,7 @@ function upBar(u){
  return `<div style="margin-bottom:12px">${seg('up',['all','1','3','c'].map(k=>[k,UP[k]]),u.p)}${m?`<div class="mon" style="margin:10px 0 0"><button class="back" id="upprev" data-act="upmon" data-k="-1" aria-label="Earlier">${icon('back')}</button><b>${esc(a===to?ymName(to):ymName(a,{month:'short',year:'numeric'})+' to '+ymName(to,{month:'short',year:'numeric'}))}</b><button class="back" id="upnext" data-act="upmon" data-k="1" aria-label="Later" ${to>=lastYm()?'disabled':''}>${icon('fwd')}</button></div>`:u.p==='c'?`<div class="two" style="margin-top:10px">${[['from','From'],['to','To']].map(([k,l])=>`<label class="f" style="margin:0"><span class="lbl">${l}</span><input class="t-in" type="date" id="up-${k}" data-up="${k}" value="${esc(u[k])}"></label>`).join('')}</div>`:''}</div>`;
 }
 /* The time showing on the home screen, as a filter */
-const homeUp=()=>{const [a,b]=homeRange();return S.per==='m'?{p:'1',ym:iso(a).slice(0,7),from:'',to:''}:{p:'c',ym:'',from:iso(a),to:iso(b)};};
+const homeUp=()=>{const J=S.proj&&project(),[a,b]=J?.R||homeRange();return S.per==='m'&&!J?.R?{p:'1',ym:iso(a).slice(0,7),from:'',to:''}:{p:'c',ym:'',from:iso(a),to:iso(b)};};
 const SHOW={all:['Everything',()=>true],out:['Payments',t=>t.ct],in:['Income',t=>t.cat==='in'],reg:['Regular payments',t=>t.ct&&!!t.reg],x:['Transfers',t=>t.cat==='x'],of:['One-off',t=>t.s==='of'],ig:['Ignored',t=>t.cat==='ig'],un:['Unsorted',t=>t.wait]};
 const showFit=s=>s.startsWith('c:')?t=>t.ct&&t.cat===s.slice(2):(SHOW[s]||SHOW.all)[1];
 function openTxs(o){S.tf={show:'all',acct:'',q:'',max:100,u:homeUp(),...o};go('txs');}
@@ -515,7 +515,7 @@ function sortAll(){
 }
 const sortGroups=()=>{const f=inUp(S.up);return sortAll().map(g=>({...g,L:g.L.filter(f)})).filter(g=>g.L.length).sort((a,b)=>b.L[0].day-a.L[0].day);};
 const unCount=()=>sortAll().length;
-const unBtn=()=>{const n=unCount(),v=sumA(inRange(homeRange()).filter(t=>t.wait&&t.a>0));return n?`<button class="mbtn" data-act="sortout">${icon('sort')}<span><b>Unsorted</b><span>${n} to check${v>0?`. ${money(v)} not counted above yet`:''}</span></span></button>`:'';};
+const unBtn=()=>{const n=unCount(),v=sumA(inRange(homeRange()).filter(t=>t.wait&&t.a>0));return n?`<button class="mbtn" data-act="sortout">${icon('sort')}<span><b>Unsorted</b><span>${n} to check${v>0&&!S.proj?`. ${money(v)} not counted above yet`:''}</span></span></button>`:'';};
 const unDate=(d,n)=>(n>1?'last ':'')+fmtD(d,{day:'numeric',month:'short',...(new Date(d).getUTCFullYear()!==new Date(today()).getUTCFullYear()&&{year:'numeric'})});
 const ticked=()=>{const u=S.un;return u?.sel?.size?sortGroups().slice(0,u.max).filter(g=>u.sel.has(g.id)):[];};
 const readyReg=()=>sortGroups().filter(g=>g.x?.on&&same(g.L,t=>t.base)&&same(g.L,kindOf)==='pay');
@@ -614,6 +614,26 @@ function asideBox(cnt,sum){
  const P=PER[S.per];
  return `<section class="card sum"><div class="lbl" style="margin-top:0">Set aside each ${P.each}</div><div class="big">${money(setAside())}</div><div class="real"><span>Going out in the next ${P.next}<br>${plural(cnt,'payment')}</span><b>${money(sum)}</b></div></section>`;
 }
+/* ---------- Projected: a typical week, 2 weeks, month or year, from the history you pick ---------- */
+const HIST={1:'1 month',3:'3 months',6:'6 months',12:'12 months'};
+/* L: that history with every amount scaled to one period. Each account is scaled by how much history it has itself, so one imported later isn't undercounted. */
+function project(){
+ const B=book(),z=B[0]?.day,first={};if(!B.length)return null;
+ B.forEach(t=>first[t.acct]=Math.min(first[t.acct]??Infinity,t.day));
+ for(const a of store.accts())if(a.id in first&&a.feedFrom)first[a.id]=Math.min(first[a.id],parse(a.feedFrom));
+ const old=Math.min(...Object.values(first)),have=(z-old)/DAY+1;if(have<14)return {have};
+ const opts=Object.keys(HIST).filter((n,i,A)=>!i||old<addMonths(z,-A[i-1])+1),n=opts.includes(S.ph)?S.ph:opts.at(-1),a=addMonths(z,-n)+DAY,base=Math.max(a,old),whole=base===a?n/12:(z-base+DAY)/DAY/365,f={},short=[];
+ for(const k in first){const late=first[k]>base+10*DAY;f[k]=1/((late?Math.max(28,(z-first[k])/DAY+1)/365:whole)*PER[S.per].y);if(late&&B.some(t=>t.acct===k&&t.ct))short.push([k,first[k]]);}
+ return {have,opts,n,R:[base,z],full:base-a<=10*DAY,short,L:B.filter(t=>t.day>=a&&t.s!=='of').map(t=>({...t,a:t.a*f[t.acct]}))};
+}
+function projNote(P){
+ const N=[],day=d=>fmtD(d,{day:'numeric',month:'short'}),y=P.full?12:(P.R[1]-P.R[0])/30.4/DAY;
+ if(!P.full)N.push(`Your history starts on ${day(P.R[0])}, so this uses all of it.`);
+ else if(P.short.length)N.push(`${P.short.slice(0,2).map(([k,d])=>`${esc(acct(k)?.name||'One account')} only goes back to ${day(d)}`).join(' and ')}${P.short.length>2?`, with ${P.short.length-2} more`:''}, so ${P.short.length>1?'those are':'that is'} scaled up from less.`);
+ if(S.per==='y'&&(+P.n<12||y<11.5))N.push('Bills you pay once a year may be missing.');
+ return N.length?`<p class="hint" style="margin:-4px 0 12px">${N.join(' ')}</p>`:'';
+}
+
 /* What a category has averaged lately, for one period: up to the last 3 months of transactions */
 function usual(k){
  const B=book();if(!B.length)return {};const z=B[0].day,a=Math.max(B.at(-1).day,z-90*DAY),days=(z-a)/DAY+1;if(days<14)return {};
@@ -658,7 +678,7 @@ function versus(L,T,W){
 /* One category: spent as the bar, its budget as the thin line under it, both on the same scale */
 function catRow(g,c,max){
  const w=v=>v>0?Math.min(100,Math.max(1.5,v/max*100)):0,over=g.b&&g.v-g.b>.005;
- return `<button class="row acc" data-act="hcat" data-k="${esc(g.k)}"><span class="top"><span>${esc(g.n)}${g.c?` <small style="display:inline;font-weight:400">${g.c}</small>`:''}</span><span class="v">${money(g.v)}</span></span><span class="track"><i style="width:${w(g.v)}%;background:${c}"></i></span>${g.b?`<span class="bl ${over?'over':''}" style="width:${w(g.b)}%"></span>`:''}${g.b||g.u?`<span class="under"><span class="${over?'over':''}">${g.b?(over?`${money(g.v-g.b)} over ${money(g.b)}`:`${money(g.b-Math.max(0,g.v))} left of ${money(g.b)}`):''}</span><span>${g.u?`Avg ${money(g.u)}`:''}</span></span>`:''}</button>`;
+ return `<button class="row acc" data-act="hcat" data-k="${esc(g.k)}"><span class="top"><span>${esc(g.n)}${g.c&&!S.proj?` <small style="display:inline;font-weight:400">${g.c}</small>`:''}</span><span class="v">${money(g.v)}</span></span><span class="track"><i style="width:${w(g.v)}%;background:${c}"></i></span>${g.b?`<span class="bl ${over?'over':''}" style="width:${w(g.b)}%"></span>`:''}${g.b||g.u&&!S.proj?`<span class="under"><span class="${over?'over':''}">${g.b?(over?`${money(g.v-g.b)} over ${money(g.b)}`:`${money(g.b-Math.max(0,g.v))} left of ${money(g.b)}`):''}</span><span>${g.u&&!S.proj?`Avg ${money(g.u)}`:''}</span></span>`:''}</button>`;
 }
 /* ---------- Budget profiles: Standard, or buckets that each get a share of average income ---------- */
 const PROF={
@@ -675,7 +695,7 @@ const pset=(k=profK())=>cfg().psets?.[k]||{};
 /* Which bucket a category sits in: your choice, then the profile's, else the first bucket */
 const bucketOf=(c,k=profK())=>{const Q=PROF[k],ok=b=>Q.B.some(x=>x[0]===b),m=pset(k).m?.[c];return ok(m)?m:Q.C[c]||Q.own.find(([,x])=>c.startsWith('u')&&x.test(catName(c)))?.[0]||Q.B[0][0];};
 const lately=()=>{const B=book();if(!B.length)return null;const z=B[0].day,a=Math.max(B.at(-1).day,z-90*DAY),days=(z-a)/DAY+1;return days<14?null:{L:B.filter(t=>t.day>=a&&t.s!=='of'),days};};
-const avgIncome=k=>{const l=lately();return l?Math.max(0,incomeOf(l.L))*365/PER[k].y/l.days:0;};
+const avgIncome=k=>{const J=S.proj&&S.view==='home'&&k===S.per&&project();if(J?.L)return Math.max(0,incomeOf(J.L));const l=lately();return l?Math.max(0,incomeOf(l.L))*365/PER[k].y/l.days:0;};
 /* The income you typed, shared by every profile. Older versions kept one for each. */
 const typedInc=()=>'inc' in cfg()?cfg().inc:pset().inc||Object.values(cfg().psets||{}).find(q=>q?.inc?.a>0)?.inc||null;
 const profIncome=(k=S.per)=>{const i=typedInc();return i?.a>0&&PER[i.p]?i.a*PER[i.p].y/PER[k].y:avgIncome(k);};
@@ -725,16 +745,16 @@ async function bucketSave(){
  if(!await saveCfg({inc,psets:{...cfg().psets,[k]:{m:b.m,a:Object.fromEntries(Object.entries(b.a).filter(x=>x[1]))}}}))return fail(FULL);
  back();toast('Buckets saved');
 }
-function spentBox(R,L){
+function spentBox(R,L,J){
  let PB='';const T=sumA(L.filter(t=>t.ct)),W=sumA(L.filter(t=>t.wait&&t.a>0)),G=groups(L.filter(t=>t.ct)),pos=G.filter(g=>g.v>0),C=pieColors(pos),PT=pos.reduce((s,g)=>s+g.v,0),rest=pos.slice(5),U=usual(S.per),B=new Map(goals().map(g=>[g.k,goalIn(g)])),
- A=[...G,...[...B.keys()].filter(k=>!G.some(g=>g.k===k)).map(k=>({k,n:catName(k),v:0,c:0}))].map(g=>({...g,b:B.get(g.k)||0,u:U[g.k]>0?U[g.k]:0})),max=Math.max(1,...A.map(g=>Math.max(g.v,g.b))),
+ A=[...G,...[...B.keys()].filter(k=>!G.some(g=>g.k===k)).map(k=>({k,n:catName(k),v:0,c:0}))].map(g=>({...g,b:B.get(g.k)||0,u:!J&&U[g.k]>0?U[g.k]:0})),max=Math.max(1,...A.map(g=>Math.max(g.v,g.b))),
  P=[...pos.slice(0,5).map(g=>({n:g.n,v:g.v,c:C[g.k]})),...(rest.length?[{n:rest.length===1?rest[0].n:`${rest.length} others`,v:rest.reduce((s,g)=>s+g.v,0),c:'var(--c5)'}]:[])],pc=v=>{const x=v/PT*100;return x<1?'<1%':Math.round(x)+'%';};
  const D=profK()==='std'?null:bucketData(L);
  if(D){
   const inc=profIncome(),Z=D.filter(g=>g.v>0),used=Z.reduce((s,g)=>s+g.v,0),ZT=Math.max(inc,used),pz=v=>{const x=v/inc*100;return x>0&&x<1?'<1%':Math.round(x)+'%';},ZP=inc-used>.005?[...Z,{v:inc-used,c:'var(--surface-2)'}]:Z;PB=`${Z.length?`<div class="pieb" id="pieb">${pie(ZP,ZT)}<span class="leg">${(inc>0?D:Z).map(g=>`<span>${dotc(g.c)}<span class="ln">${esc(g.n)}</span><b class="${inc>0&&g.v-g.b>.005?'over':''}">${inc>0?`${pz(g.v)} <small>of ${g.pct}%</small>`:Math.round(g.v/ZT*100)+'%'}</b></span>`).join('')}${inc>0?`<small class="lk">Share of income spent</small>`:''}</span></div>`:'<p class="hint">Nothing sorted in this time.</p>'}${bucketList(D)}<button class="btn" style="margin-top:12px" data-act="buckets">Edit buckets</button>`;
  }
- return `<section class="card sum"><div class="boxt"><h2 class="boxh">Spent</h2>${profBtn()}</div><div class="lbl" style="margin-top:10px">${esc(rangeName(R))}</div><div class="big">${money(T)}</div>${W>0?`<p class="hint" style="margin:-6px 0 12px">Plus ${money(W)} still in Unsorted</p>`:''}${versus(L,T,W)}
- ${PB||`${P.length?`<button class="pieb" id="pieb" data-act="pietog" aria-expanded="${S.pieOpen}" aria-label="Spending by category">${pie(P,PT)}<span class="leg">${P.map(p=>`<span>${dotc(p.c)}<span class="ln">${esc(p.n)}</span><b>${pc(p.v)}</b></span>`).join('')}</span></button><button class="lnk pieh" data-act="pietog" tabindex="-1" aria-hidden="true">${S.pieOpen?'Hide categories':'Show every category'}</button>`:'<p class="hint">Nothing sorted in this time.</p>'}${A.length&&(S.pieOpen||!P.length)?`<div class="goals">${A.some(g=>g.b||g.u)?`<p class="hint" style="margin:4px 0">${A.some(g=>g.b)?'The thin line is your budget. ':''}Avg is each ${PER[S.per].each} over the last 3 months.</p>`:''}${A.map(g=>catRow(g,C[g.k]||'var(--c5)',max)).join('')}</div>`:''}<button class="btn" style="margin-top:12px" data-act="budget">${B.size?'Edit budgets':'Set budgets'}</button>`}</section>`;
+ return `<section class="card sum"><div class="boxt"><h2 class="boxh">${J?'Projected':'Spent'}</h2>${profBtn()}</div><div class="lbl" style="margin-top:10px">${J?`Typical ${S.per==='f'?'2 weeks':PER[S.per].each}`:esc(rangeName(R))}</div><div class="big">${money(T)}</div>${W>0?`<p class="hint" style="margin:-6px 0 12px">Plus ${J?'about ':''}${money(W)} still in Unsorted</p>`:''}${J?`<p class="hint" style="margin:-6px 0 12px">From ${esc(rangeName([R[0],R[1]]))}. Transfers, ignored and one-offs are left out.</p>${projNote(J)}`:''}${versus(L,T,W)}
+ ${PB||`${P.length?`<button class="pieb" id="pieb" data-act="pietog" aria-expanded="${S.pieOpen}" aria-label="Spending by category">${pie(P,PT)}<span class="leg">${P.map(p=>`<span>${dotc(p.c)}<span class="ln">${esc(p.n)}</span><b>${pc(p.v)}</b></span>`).join('')}</span></button><button class="lnk pieh" data-act="pietog" tabindex="-1" aria-hidden="true">${S.pieOpen?'Hide categories':'Show every category'}</button>`:'<p class="hint">Nothing sorted in this time.</p>'}${A.length&&(S.pieOpen||!P.length)?`<div class="goals">${A.some(g=>g.b||g.u)?`<p class="hint" style="margin:4px 0">${A.some(g=>g.b)?'The thin line is your budget. ':''}${J?'':`Avg is each ${PER[S.per].each} over the last 3 months.`}</p>`:''}${A.map(g=>catRow(g,C[g.k]||'var(--c5)',max)).join('')}</div>`:''}<button class="btn" style="margin-top:12px" data-act="budget">${B.size?'Edit budgets':'Set budgets'}</button>`}</section>`;
 }
 
 const upNext=()=>live().map(p=>({p,t:nextDate(p)})).filter(x=>x.t!=null).sort((a,b)=>a.t-b.t);
@@ -747,8 +767,8 @@ function vHome(){
  const head=`<div class="top"><div class="date">${esc(fmtD(n,{weekday:'long',day:'numeric',month:'long'}))}</div><button class="back" id="gear" data-act="settings" aria-label="Settings">${icon('gear')}</button></div>${LOGO}<p class="slogan">Nose where it goes</p>`;
  const menu=`<div class="menu">${unBtn()}<button class="mbtn" data-act="txs">${icon('pie')}<span><b>Transactions</b><span>${book().length?'Find or change any of them':'See where all your money goes'}</span></span></button><button class="mbtn" data-act="payments">${icon('list')}<span><b>Payments</b><span>${store.pays().length?plural(store.pays().length,'recurring payment'):'Regular bills and subscriptions'}</span></span></button>${up.length?`<button class="mbtn" data-act="next">${icon('cal')}<span><b>Next up</b><span>${esc(up[0].p.name)}, ${inDays(up[0].t).toLowerCase()}</span></span></button>`:''}<button class="mbtn" data-act="accounts">${icon('card')}<span><b>Accounts</b><span>${store.accts().length?plural(store.accts().length,'account'):'Where the money comes from'}</span></span></button><button class="mbtn" data-act="import">${icon('pdf')}<span><b>Import</b><span>Transactions from your bank</span></span></button></div>`;
  if(!store.pays().length&&!book().length&&!goals().length)return head+`<div class="card empty"><b>This little piggy is empty</b>Add your rent, power, phone or subscriptions and SNOUT works out what they cost you each week, 2 weeks, month and year. Or import a CSV from your bank and it finds them for you.</div>${menu}`;
- const R=homeRange(),RL=inRange(R),old=book().at(-1);
- return head+perSeg()+`${old?`<div class="mon hmon"><button class="back" id="hprev" data-act="hper" data-k="-1" aria-label="Earlier" ${old.day>=R[0]?'disabled':''}>${icon('back')}</button><b>${esc(rangeName(R))}</b><button class="back" id="hnext" data-act="hper" data-k="1" aria-label="Later" ${S.hp>=0?'disabled':''}>${icon('fwd')}</button></div>`:'<div style="height:12px"></div>'}${old?spentBox(R,RL):asideBox(cnt,sum)}${menu}`;
+ const R=homeRange(),RL=inRange(R),old=book().at(-1),J=S.proj&&old?project():null;
+ return head+perSeg()+(old?`<div style="height:8px"></div>${seg('proj',[['','Actual'],['1','Projected']],J?'1':'')}`:'')+`${J?(J.L?`<div class="f" style="margin:12px 0"><span class="lbl">Based on the last</span>${seg('hist',J.opts.map(n=>[n,HIST[n]]),J.n)}</div>`:'<div style="height:12px"></div>'):old?`<div class="mon hmon"><button class="back" id="hprev" data-act="hper" data-k="-1" aria-label="Earlier" ${old.day>=R[0]?'disabled':''}>${icon('back')}</button><b>${esc(rangeName(R))}</b><button class="back" id="hnext" data-act="hper" data-k="1" aria-label="Later" ${S.hp>=0?'disabled':''}>${icon('fwd')}</button></div>`:'<div style="height:12px"></div>'}${J?(J.L?spentBox(J.R,J.L,J):'<div class="card empty"><b>Not enough history yet</b>Projections need at least 2 weeks of transactions.</div>'):old?spentBox(R,RL):asideBox(cnt,sum)}${menu}`;
 }
 function vPayments(){
  const all=store.pays(),chips=[['all','All']],seen=new Set(['all']),cc=all.filter(p=>p.how==='cc'),oneCard=cc.length&&new Set(cc.map(p=>p.acct)).size===1&&isCard(acct(cc[0].acct));
@@ -905,7 +925,7 @@ async function autoSync(){
  try{const n=await feedSync();if(S.view==='home'&&!S.sheet)render();if(n)toast(`${plural(n,'new transaction')}`);}catch(e){}
 }
 function vFeeds(){
- const F=S.fd??={url:feed.url||'',acc:null,pick:{},back:'3',err:''},A=store.accts(),err=F.err?`<p class="err" role="alert">${esc(F.err)}</p>`:'';
+ const F=S.fd??={url:feed.url||'',acc:null,pick:{},back:'12',err:''},A=store.accts(),err=F.err?`<p class="err" role="alert">${esc(F.err)}</p>`:'';
  if(!feed.on)return bar('Live feeds')+`${err}<p class="hint" style="margin-bottom:14px">Your bank transactions arrive by themselves. You set this up once, and it takes about 15 minutes.</p>
   <div class="card"><h2 class="boxh">1. Akahu</h2><p style="margin:8px 0">Akahu is the NZ service that reads your banks. Sign up, connect your accounts, turn on two-step login, then open <b>Developers</b> to find your two tokens.</p><a class="btn drop" href="https://my.akahu.nz" target="_blank" rel="noopener noreferrer">Open Akahu</a></div>
   <div class="card"><h2 class="boxh">2. Your private relay</h2><p style="margin:8px 0">This keeps your tokens off your phone and out of this app. Cloudflare asks for your two tokens and this code:</p><div class="code" id="fcode">${esc(feed.code)}</div><button class="btn" data-act="fcopy">Copy code</button><a class="btn drop" style="margin-top:10px" href="${DEPLOY}" target="_blank" rel="noopener noreferrer">Set up on Cloudflare</a></div>
@@ -914,7 +934,7 @@ function vFeeds(){
  if(F.acc){
   const opt=(a)=>{const v=F.pick[a.id]||'';return `<option value="">Don't use</option>${A.map(x=>`<option value="${esc(x.id)}" ${v===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}<option value="new" ${v==='new'?'selected':''}>+ New account</option>`;};
   return bar('Match accounts')+`${err}<p class="hint" style="margin-bottom:14px">Which SNOUT account is each of these?</p>${F.acc.map((a,i)=>`<div class="card"><b>${esc(a.name)}</b><p class="hint" style="margin-bottom:8px">${esc(a.bank||'')}</p><select class="t-in" id="fp-${i}" data-fp="${esc(a.id)}" aria-label="${esc(a.name)}">${opt(a)}</select></div>`).join('')||'<div class="empty">Akahu has no accounts yet. Connect your banks there first.</div>'}
-  <div class="f" style="margin-top:18px"><span class="lbl">How far back for new accounts?</span>${seg('fback',[['3','3 months'],['12','1 year'],['24','2 years']],F.back)}</div><p class="hint">Accounts you've already imported carry on from your latest transaction, so nothing doubles up.</p>${dock('Start feeds','fstart')}`;
+  <div class="f" style="margin-top:18px"><span class="lbl">How far back?</span>${seg('fback',[['3','3 months'],['12','1 year'],['24','2 years']],F.back)}</div><p class="hint">Some banks give less than this. Anything you've already imported is recognised and skipped, so nothing doubles up.</p>${dock('Start feeds','fstart')}`;
  }
  const L=fed();
  return bar('Live feeds')+`${err}<div class="card sum"><div class="lbl" style="margin-top:0">Last checked</div><div style="font-size:20px;font-weight:600;margin:4px 0 0">${feed.last?ago(feed.last):'Not yet'}</div></div>
@@ -943,7 +963,7 @@ const FEEDS={
    let x=acct(F.pick[a.id]);if(!x){let nm=String(a.name||'Account').slice(0,36),i=2;const base=nm;while(sameName(nm))nm=`${base} ${i++}`;x={...newAcct(nm),card:a.type==='CREDITCARD'};}
    if(x.feed){if(x.feed!==a.id&&!await store.put({...x,feed:a.id}))throw no;continue;}
    const last=book().find(t=>t.acct===x.id)?.day;
-   if(!await store.put({...x,card:x.card??a.type==='CREDITCARD',feed:a.id,feedFrom:last?iso(last-4*DAY):back}))throw no;F.pick[a.id]=x.id;
+   if(!await store.put({...x,card:x.card??a.type==='CREDITCARD',feed:a.id,feedFrom:last?iso(Math.min(last-4*DAY,parse(back))):back}))throw no;F.pick[a.id]=x.id;
   }
   const was=matched(),n=await feedSync(),m=matched()-was;F.acc=null;toast(`${plural(n,'transaction')} added${m>0?`, ${plural(m,'transfer')} matched`:''}`);});},
  frefresh(){feedTry(async()=>{const n=await feedSync(true),k=n<0?-1-n:n;toast(n<0?(k?`${plural(k,'new transaction')}. `:'')+'Banks were read within the last hour':k?plural(k,'new transaction'):'Nothing new yet. Banks can take a few minutes.');});},
@@ -1045,6 +1065,7 @@ const ACT={...FEEDS,
  /* A saved income is converted. One just typed is kept, as you're saying how often you get it. */
  binp(k){const b=S.bk,i=savedInc(k);if(b.inc.trim()===b.was)b.inc=i;b.was=i;b.p=k;S.err='';render();},
  buckets(){const q=pset(),ti=typedInc(),p=ti?.a>0?ti.p:S.per,i=savedInc(p),m={};allCats().forEach(c=>m[c[0]]=bucketOf(c[0]));S.bk={p,inc:i,was:i,m,a:{...q.a}};go('buckets');},
+ proj(k){S.proj=!!k;S.hp=0;render();},hist(k){S.ph=k;render();},
  hper(k){S.hp=Math.min(0,S.hp+ +k);render();},pietog(){S.pieOpen=!S.pieOpen;try{localStorage.setItem(OKEY,S.pieOpen?'1':'');}catch(e){}render();},
  budget(){const g={};goals().forEach(x=>g[x.k]=x);const n=catUse();S.bd={p:S.per,g,s:{},order:catList().map(c=>c.k).sort((a,b)=>!!g[b]-!!g[a]||(n[b]||0)-(n[a]||0))};go('budget');},
  bper(k){const e=goalsTyped();if(e)return fail(e);S.err='';S.bd.p=k;render();},goalsave:goalSave,

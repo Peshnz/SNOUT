@@ -132,3 +132,4 @@ a.btn{text-decoration:none;color:inherit}.code{font:500 14px/1.5 var(--mono);bac
 .txh{text-align:center;margin-bottom:16px}.txh .n{font-size:18px}.amtx{display:block;font:500 34px/1.2 var(--mono);letter-spacing:-.03em;margin:4px 0}
 .btn.sm{padding:10px;min-height:44px}
 .leg small{font:400 13px var(--body);color:var(--muted)}.leg b{white-space:nowrap}.leg b.over{color:var(--danger)}.pieb:has(.lk){gap:12px}.pieb:has(.lk) .pie{width:108px;height:108px}
+.seg:has(>:nth-child(5)) button{font-size:13px;padding-left:2px;padding-right:2px;white-space:nowrap}

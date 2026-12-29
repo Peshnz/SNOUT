@@ -2,7 +2,7 @@
 'use strict';
 /* ---------- Setup ---------- */
 const $app=document.getElementById('app'),$layer=document.getElementById('layer');
-const VER=22,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
+const VER=23,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
 /* How often a payment repeats: d = every n days, m = every n months, y = times a year */
 const FREQ={w1:{n:'Weekly',d:7,y:52},w2:{n:'2 weekly',d:14,y:26},w4:{n:'4 weekly',d:28,y:13},m1:{n:'Monthly',m:1,y:12},m2:{n:'2 monthly',m:2,y:6},m3:{n:'3 monthly',m:3,y:4},m6:{n:'6 monthly',m:6,y:2},y1:{n:'Yearly',m:12,y:1}};
 /* Views the summary can switch between */
@@ -676,7 +676,9 @@ const pset=(k=profK())=>cfg().psets?.[k]||{};
 const bucketOf=(c,k=profK())=>{const Q=PROF[k],ok=b=>Q.B.some(x=>x[0]===b),m=pset(k).m?.[c];return ok(m)?m:Q.C[c]||Q.own.find(([,x])=>c.startsWith('u')&&x.test(catName(c)))?.[0]||Q.B[0][0];};
 const lately=()=>{const B=book();if(!B.length)return null;const z=B[0].day,a=Math.max(B.at(-1).day,z-90*DAY),days=(z-a)/DAY+1;return days<14?null:{L:B.filter(t=>t.day>=a&&t.s!=='of'),days};};
 const avgIncome=k=>{const l=lately();return l?Math.max(0,incomeOf(l.L))*365/PER[k].y/l.days:0;};
-const profIncome=(k=S.per)=>{const i=pset().inc;return i?.a>0&&PER[i.p]?i.a*PER[i.p].y/PER[k].y:avgIncome(k);};
+/* The income you typed, shared by every profile. Older versions kept one for each. */
+const typedInc=()=>'inc' in cfg()?cfg().inc:pset().inc||Object.values(cfg().psets||{}).find(q=>q?.inc?.a>0)?.inc||null;
+const profIncome=(k=S.per)=>{const i=typedInc();return i?.a>0&&PER[i.p]?i.a*PER[i.p].y/PER[k].y:avgIncome(k);};
 /* Spending by bucket. Money moved into an account set aside for a bucket counts when it's moved, so spending from that account isn't counted again. */
 function bucketSum(L){
  const A=pset().a||{},out=new Map(PROF[profK()].B.map(b=>[b[0],{v:0,s:new Map()}])),at=id=>acct(id)&&out.has(A[id])?A[id]:'';
@@ -690,22 +692,27 @@ function bucketSum(L){
 /* Which payments are behind one line in a bucket */
 const subFit=k=>{const A=pset().a||{},on=id=>!!acct(id)&&PROF[profK()].B.some(b=>b[0]===A[id]);return t=>k[0]==='@'?t.cat==='x'&&t.other===k.slice(1)&&A[t.acct]!==A[t.other]:t.ct&&t.cat===k&&!on(t.acct);};
 function bucketData(L){
- const now=bucketSum(L),l=lately(),was=l&&bucketSum(l.L),f=l?365/PER[S.per].y/l.days:0,inc=profIncome();
- return PROF[profK()].B.map(([k,n,pct,d],i)=>{
-  const x=now.get(k),w=was?.get(k),s=new Map(x.s);w?.s.forEach((o,c)=>{if(!s.has(c))s.set(c,{...o,v:0,c:0});});
-  return {k,n,d,pct,c:`var(--p${i})`,v:x.v,b:inc*pct/100,u:w&&w.v>0?w.v*f:0,sub:[...s.values()].map(o=>({...o,b:0,u:w?.s.get(o.k)?.v>0?w.s.get(o.k).v*f:0})).sort((a,b)=>b.v-a.v||b.u-a.u)};
+ const now=bucketSum(L),l=lately(),was=l&&bucketSum(l.L),f=l?365/PER[S.per].y/l.days:0,inc=profIncome(),k0=profK(),GB=new Map(goals().map(g=>[g.k,goalIn(g)]));
+ return PROF[k0].B.map(([k,n,pct,d],i)=>{
+  const x=now.get(k),w=was?.get(k),s=new Map(x.s),b=inc*pct/100;w?.s.forEach((o,c)=>{if(!s.has(c))s.set(c,{...o,v:0,c:0});});
+  GB.forEach((_,c)=>{if(bucketOf(c)===k&&!s.has(c))s.set(c,{k:c,n:catName(c),v:0,c:0});});
+  /* Split by your own budgets, or by what each category usually costs, so the parts always add up to the bucket */
+  const sub=[...s.values()].map(o=>{const u=Math.max(0,(w?.s.get(o.k)?.v||0)*f);return {...o,u,w:GB.get(o.k)||u};}),W=sub.reduce((t,o)=>t+o.w,0);
+  return {k,n,d,pct,c:`var(--p${i})`,v:x.v,b,u:w&&w.v>0?w.v*f:0,sub:sub.map(o=>({...o,b:W>0?b*o.w/W:0})).sort((a,b)=>b.v-a.v||b.b-a.b)};
  });
 }
+/* Money in that could be income, still waiting for an answer */
+const incWait=()=>{const l=lately();return l?-sumA(l.L.filter(t=>t.wait&&t.a<0&&!t.ref))*365/PER[S.per].y/l.days:0;};
 function bucketList(D){
- const inc=profIncome(),own=pset().inc?.a>0,max=Math.max(1,...D.map(g=>Math.max(g.v,g.b))),open=S.bkt;
- return `<div class="goals"><p class="hint" style="margin:4px 0">${inc>0?`The thin line is each bucket's share of ${own?'your':'average'} income, ${money(inc)} a ${S.per==='f'?'fortnight':PER[S.per].each}.`:'Buckets get their budget from your average income. Import the account your pay goes into, or type your income under Edit buckets.'}</p>${D.map(g=>{const on=open===g.k,row=catRow({...g,c:0},g.c,max).replace('data-act="hcat"',`data-act="bkt" id="bkt-${g.k}" aria-expanded="${on}"`).replace(`<span>${esc(g.n)}</span>`,`<span class="bn">${esc(g.n)} <small style="display:inline;font-weight:400">${g.pct}%</small>${icon('fwd')}</span>`);
+ const inc=profIncome(),own=typedInc()?.a>0,max=Math.max(1,...D.map(g=>Math.max(g.v,g.b))),open=S.bkt;
+ return `<div class="goals"><p class="hint" style="margin:4px 0">${inc>0?`Budgets come from ${own?'your income of':'your average income,'} ${money(inc)} a ${S.per==='f'?'fortnight':PER[S.per].each}. Inside a bucket, the budget is split by your own budgets or what you usually spend.`:'Buckets get their budget from your average income. Import the account your pay goes into, or type your income under Edit buckets.'}</p>${!own&&incWait()>0?`<p class="hint" style="margin:4px 0"><span class="flag">This may be too low.</span> About ${money(incWait())} a ${S.per==='f'?'fortnight':PER[S.per].each} of money in is still in Unsorted.</p>`:''}${D.map(g=>{const on=open===g.k,row=catRow({...g,c:0},g.c,max).replace('data-act="hcat"',`data-act="bkt" id="bkt-${g.k}" aria-expanded="${on}"`).replace(`<span>${esc(g.n)}</span>`,`<span class="bn">${esc(g.n)} <small style="display:inline;font-weight:400">${g.pct}%</small>${icon('fwd')}</span>`);
   return row+(on?`<div class="subs"><p class="hint">${g.d}</p>${g.sub.length?g.sub.map(o=>catRow(o,g.c,max).replace('data-act="hcat"','data-act="bsub"')).join(''):'<p class="hint">Nothing here yet.</p>'}</div>`:'');}).join('')}</div>`;
 }
 const profBtn=()=>`<button class="chip pbtn" id="prof" data-act="prof" aria-haspopup="dialog">${PROF[profK()].n}${icon('fwd')}</button>`;
 function drawProf(){
  $sheet.innerHTML=`<div class="shade" data-act="shut"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Budget profile"><div class="sec" style="margin:0 0 6px"><h2>Budget profile</h2><button class="lnk" data-act="shut">Cancel</button></div>${Object.entries(PROF).map(([k,q])=>`<button class="row" id="pf-${k}" data-act="profset" data-k="${k}" aria-pressed="${k===profK()}"><span class="t"><b class="n" ${k===profK()?'style="color:var(--accent)"':''}>${q.n}${k===profK()?' ✓':''}</b><small>${q.d}</small></span></button>`).join('')}<p class="hint" style="margin-top:10px">Switching only changes this view. Your categories and budgets stay as they are.</p></div>`;
 }
-const savedInc=k=>pset().inc?.a>0?String(+profIncome(k).toFixed(2)):'';
+const savedInc=k=>typedInc()?.a>0?String(+profIncome(k).toFixed(2)):'';
 function vBuckets(){
  const b=S.bk,k=profK(),Q=PROF[k],opt=v=>Q.B.map(x=>`<option value="${x[0]}" ${v===x[0]?'selected':''}>${x[1]}</option>`).join(''),avg=avgIncome(b.p),A=store.accts();
  return bar(Q.n+' buckets')+`${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}${seg('binp',Object.entries(PER).map(([k,p])=>[k,p.n]),b.p)}<label class="f" style="margin-top:12px"><span class="lbl">Income each ${PER[b.p].each}</span><span class="amt">$<input id="binc" data-bk="inc" inputmode="decimal" autocomplete="off" placeholder="${avg.toFixed(2)}" value="${esc(b.inc)}"></span><span class="hint">Leave blank to use your average over the last 3 months${avg>0?`, ${money(avg)}`:''}.</span></label>
@@ -714,8 +721,8 @@ function vBuckets(){
 }
 async function bucketSave(){
  const b=S.bk,k=profK(),t=b.inc.trim(),a=t?amountOf(t):0;if(isNaN(a))return fail('Income needs to be an amount like 1500.');
- const inc=a>0?(t===b.was?pset().inc:{a,p:b.p}):null;
- if(!await saveCfg({psets:{...cfg().psets,[k]:{m:b.m,a:Object.fromEntries(Object.entries(b.a).filter(x=>x[1])),...(inc&&{inc})}}}))return fail(FULL);
+ const inc=a>0?(t===b.was?typedInc():{a,p:b.p}):null;
+ if(!await saveCfg({inc,psets:{...cfg().psets,[k]:{m:b.m,a:Object.fromEntries(Object.entries(b.a).filter(x=>x[1]))}}}))return fail(FULL);
  back();toast('Buckets saved');
 }
 function spentBox(R,L){
@@ -724,7 +731,7 @@ function spentBox(R,L){
  P=[...pos.slice(0,5).map(g=>({n:g.n,v:g.v,c:C[g.k]})),...(rest.length?[{n:rest.length===1?rest[0].n:`${rest.length} others`,v:rest.reduce((s,g)=>s+g.v,0),c:'var(--c5)'}]:[])],pc=v=>{const x=v/PT*100;return x<1?'<1%':Math.round(x)+'%';};
  const D=profK()==='std'?null:bucketData(L);
  if(D){
-  const Z=D.filter(g=>g.v>0),ZT=Z.reduce((s,g)=>s+g.v,0);PB=`${Z.length?`<div class="pieb" id="pieb">${pie(Z,ZT)}<span class="leg">${Z.map(g=>`<span>${dotc(g.c)}<span class="ln">${esc(g.n)}</span><b>${g.v/ZT<.01?'<1%':Math.round(g.v/ZT*100)+'%'}</b></span>`).join('')}</span></div>`:'<p class="hint">Nothing sorted in this time.</p>'}${bucketList(D)}<button class="btn" style="margin-top:12px" data-act="buckets">Edit buckets</button>`;
+  const inc=profIncome(),Z=D.filter(g=>g.v>0),used=Z.reduce((s,g)=>s+g.v,0),ZT=Math.max(inc,used),pz=v=>{const x=v/inc*100;return x>0&&x<1?'<1%':Math.round(x)+'%';},ZP=inc-used>.005?[...Z,{v:inc-used,c:'var(--surface-2)'}]:Z;PB=`${Z.length?`<div class="pieb" id="pieb">${pie(ZP,ZT)}<span class="leg">${(inc>0?D:Z).map(g=>`<span>${dotc(g.c)}<span class="ln">${esc(g.n)}</span><b class="${inc>0&&g.v-g.b>.005?'over':''}">${inc>0?`${pz(g.v)} <small>of ${g.pct}%</small>`:Math.round(g.v/ZT*100)+'%'}</b></span>`).join('')}${inc>0?`<small class="lk">Share of income spent</small>`:''}</span></div>`:'<p class="hint">Nothing sorted in this time.</p>'}${bucketList(D)}<button class="btn" style="margin-top:12px" data-act="buckets">Edit buckets</button>`;
  }
  return `<section class="card sum"><div class="boxt"><h2 class="boxh">Spent</h2>${profBtn()}</div><div class="lbl" style="margin-top:10px">${esc(rangeName(R))}</div><div class="big">${money(T)}</div>${W>0?`<p class="hint" style="margin:-6px 0 12px">Plus ${money(W)} still in Unsorted</p>`:''}${versus(L,T,W)}
  ${PB||`${P.length?`<button class="pieb" id="pieb" data-act="pietog" aria-expanded="${S.pieOpen}" aria-label="Spending by category">${pie(P,PT)}<span class="leg">${P.map(p=>`<span>${dotc(p.c)}<span class="ln">${esc(p.n)}</span><b>${pc(p.v)}</b></span>`).join('')}</span></button><button class="lnk pieh" data-act="pietog" tabindex="-1" aria-hidden="true">${S.pieOpen?'Hide categories':'Show every category'}</button>`:'<p class="hint">Nothing sorted in this time.</p>'}${A.length&&(S.pieOpen||!P.length)?`<div class="goals">${A.some(g=>g.b||g.u)?`<p class="hint" style="margin:4px 0">${A.some(g=>g.b)?'The thin line is your budget. ':''}Avg is each ${PER[S.per].each} over the last 3 months.</p>`:''}${A.map(g=>catRow(g,C[g.k]||'var(--c5)',max)).join('')}</div>`:''}<button class="btn" style="margin-top:12px" data-act="budget">${B.size?'Edit budgets':'Set budgets'}</button>`}</section>`;
@@ -821,7 +828,7 @@ function clean(I){
   if(x.kind==='acct'&&str(x.name))out[id]={id,kind:'acct',name:str(x.name,40),color:(+x.color||0)%6,...(typeof x.card==='boolean'&&{card:x.card}),...(str(x.feed)&&day(x.feedFrom)&&{feed:str(x.feed),feedFrom:x.feedFrom,...(day(x.feedTo)&&{feedTo:x.feedTo})}),...(Array.isArray(x.refs)&&{refs:x.refs.filter(v=>/^\d{4,5}$/.test(v)).slice(0,20)})};
   else if(x.kind==='pay'&&str(x.name)&&+x.amount>0&&Object.hasOwn(FREQ,x.freq)&&day(x.date))out[id]={id,kind:'pay',name:str(x.name,60),amount:+x.amount,freq:x.freq,date:x.date,acct:str(x.acct),paused:!!x.paused,how:how(x.how),cat:str(x.cat),key:str(x.key),fix:!!x.fix,...(x.ok&&{ok:1})};
   else if(x.kind==='tx'&&Array.isArray(x.tx))out[id]={id,kind:'tx',acct:str(x.acct),ym:str(x.ym,7),tx:x.tx.filter(t=>t&&day(t.d)&&Number.isFinite(t.a)&&str(t.n)&&str(t.i)).map(t=>{const o={i:str(t.i),d:t.d,a:t.a,n:str(t.n),h:how(t.h)};if(str(t.y))o.y=str(t.y);if(str(t.c))o.c=str(t.c);if(t.c&&t.p)o.p=1;if(how(t.o))o.o=t.o;if(t.r)o.r=1;if(t.one)o.one=1;if(str(t.to))o.to=str(t.to);if(str(t.f))o.f=str(t.f);if(t.s==='ig'||t.s==='of')o.s=t.s;return o;})};
-  else if(x.kind==='cfg'&&id==='cfg')out.cfg={id,kind:'cfg',cats:(Array.isArray(x.cats)?x.cats:[]).filter(c=>str(c?.k)&&str(c.n)).map(c=>({k:str(c.k),n:str(c.n,30)})),rules:(Array.isArray(x.rules)?x.rules:[]).filter(q=>str(q?.k)).map(q=>({k:str(q.k),...(str(q.c)&&{c:str(q.c)}),...(how(q.h)&&{h:q.h}),...(['in','x'].includes(q.i)&&{i:q.i}),...(q.ia&&typeof q.ia==='object'&&{ia:Object.fromEntries(Object.entries(q.ia).filter(([a,b])=>/^[\w-]+$/.test(a)&&(b==='in'||b==='x')))})})),fav:(Array.isArray(x.fav)?x.fav:[]).filter(v=>str(v)),csort:x.csort==='az'?'az':'n',...(CUT[x.cut?.p]&&{cut:{p:x.cut.p,...(day(x.cut.d)&&{d:x.cut.d})}}),prof:PROF[x.prof]?x.prof:'std',psets:Object.fromEntries(Object.keys(PROF).filter(k=>PROF[k].B&&x.psets?.[k]).map(k=>{const q=x.psets[k],mp=o=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([a,b])=>str(a)&&PROF[k].B.some(z=>z[0]===b)));return [k,{m:mp(q.m),a:mp(q.a),...(+q.inc?.a>0&&Object.hasOwn(PER,q.inc.p)&&{inc:{a:+q.inc.a,p:q.inc.p}})}];})),goals:(Array.isArray(x.goals)?x.goals:[]).filter(g=>str(g?.k)&&+g.a>0&&Object.hasOwn(PER,g.p)).map(g=>({k:str(g.k),a:+g.a,p:g.p})),links:(Array.isArray(x.links)?x.links:[]).filter(l=>str(l?.k)&&str(l.f)&&str(l.to)).map(l=>({k:str(l.k),f:str(l.f),a:+l.a||0,to:str(l.to),...(l.in&&{in:1})})),no:(Array.isArray(x.no)?x.no:[]).filter(v=>typeof v==='string')};
+  else if(x.kind==='cfg'&&id==='cfg')out.cfg={id,kind:'cfg',cats:(Array.isArray(x.cats)?x.cats:[]).filter(c=>str(c?.k)&&str(c.n)).map(c=>({k:str(c.k),n:str(c.n,30)})),rules:(Array.isArray(x.rules)?x.rules:[]).filter(q=>str(q?.k)).map(q=>({k:str(q.k),...(str(q.c)&&{c:str(q.c)}),...(how(q.h)&&{h:q.h}),...(['in','x'].includes(q.i)&&{i:q.i}),...(q.ia&&typeof q.ia==='object'&&{ia:Object.fromEntries(Object.entries(q.ia).filter(([a,b])=>/^[\w-]+$/.test(a)&&(b==='in'||b==='x')))})})),fav:(Array.isArray(x.fav)?x.fav:[]).filter(v=>str(v)),csort:x.csort==='az'?'az':'n',...(CUT[x.cut?.p]&&{cut:{p:x.cut.p,...(day(x.cut.d)&&{d:x.cut.d})}}),prof:PROF[x.prof]?x.prof:'std',...('inc' in x&&{inc:+x.inc?.a>0&&Object.hasOwn(PER,x.inc.p)?{a:+x.inc.a,p:x.inc.p}:null}),psets:Object.fromEntries(Object.keys(PROF).filter(k=>PROF[k].B&&x.psets?.[k]).map(k=>{const q=x.psets[k],mp=o=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([a,b])=>str(a)&&PROF[k].B.some(z=>z[0]===b)));return [k,{m:mp(q.m),a:mp(q.a),...(+q.inc?.a>0&&Object.hasOwn(PER,q.inc.p)&&{inc:{a:+q.inc.a,p:q.inc.p}})}];})),goals:(Array.isArray(x.goals)?x.goals:[]).filter(g=>str(g?.k)&&+g.a>0&&Object.hasOwn(PER,g.p)).map(g=>({k:str(g.k),a:+g.a,p:g.p})),links:(Array.isArray(x.links)?x.links:[]).filter(l=>str(l?.k)&&str(l.f)&&str(l.to)).map(l=>({k:str(l.k),f:str(l.f),a:+l.a||0,to:str(l.to),...(l.in&&{in:1})})),no:(Array.isArray(x.no)?x.no:[]).filter(v=>typeof v==='string')};
  }
  return {...out};
 }
@@ -955,7 +962,7 @@ const LEAVE={
   if(store.items.cfg)out.cfg=store.items.cfg;return out;
  },
  ven(){const c=cfg();return {...store.items,cfg:{...c,id:'cfg',kind:'cfg',rules:(c.rules||[]).filter(q=>q.h||q.i||q.ia).map(({c:_,...q})=>q)}};},
- all(){if(!S.keepV||!store.items.cfg)return {};const {links:_,no:__,goals:___,...c}=cfg();if(c.psets)c.psets=Object.fromEntries(Object.entries(c.psets).map(([k,q])=>[k,{m:q.m||{}}]));return {cfg:c};}
+ all(){if(!S.keepV||!store.items.cfg)return {};const {links:_,no:__,goals:___,inc:____,...c}=cfg();if(c.psets)c.psets=Object.fromEntries(Object.entries(c.psets).map(([k,q])=>[k,{m:q.m||{}}]));return {cfg:c};}
 };
 const FRESH={pay:['All but regular payments','Also keeps your vendor categories'],ven:['Delete vendor categories','Vendors go back to Unsorted'],all:['Delete all','Start again from empty']};
 function vSettings(){
@@ -1037,7 +1044,7 @@ const ACT={...FEEDS,
  bkt(k){S.bkt=S.bkt===k?'':k;render();},bsave:bucketSave,
  /* A saved income is converted. One just typed is kept, as you're saying how often you get it. */
  binp(k){const b=S.bk,i=savedInc(k);if(b.inc.trim()===b.was)b.inc=i;b.was=i;b.p=k;S.err='';render();},
- buckets(){const q=pset(),p=q.inc?.a>0?q.inc.p:S.per,i=savedInc(p),m={};allCats().forEach(c=>m[c[0]]=bucketOf(c[0]));S.bk={p,inc:i,was:i,m,a:{...q.a}};go('buckets');},
+ buckets(){const q=pset(),ti=typedInc(),p=ti?.a>0?ti.p:S.per,i=savedInc(p),m={};allCats().forEach(c=>m[c[0]]=bucketOf(c[0]));S.bk={p,inc:i,was:i,m,a:{...q.a}};go('buckets');},
  hper(k){S.hp=Math.min(0,S.hp+ +k);render();},pietog(){S.pieOpen=!S.pieOpen;try{localStorage.setItem(OKEY,S.pieOpen?'1':'');}catch(e){}render();},
  budget(){const g={};goals().forEach(x=>g[x.k]=x);const n=catUse();S.bd={p:S.per,g,s:{},order:catList().map(c=>c.k).sort((a,b)=>!!g[b]-!!g[a]||(n[b]||0)-(n[a]||0))};go('budget');},
  bper(k){const e=goalsTyped();if(e)return fail(e);S.err='';S.bd.p=k;render();},goalsave:goalSave,

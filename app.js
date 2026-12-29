@@ -2,7 +2,7 @@
 'use strict';
 /* ---------- Setup ---------- */
 const $app=document.getElementById('app'),$layer=document.getElementById('layer');
-const VER=25,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
+const VER=26,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
 /* How often a payment repeats: d = every n days, m = every n months, y = times a year */
 const FREQ={w1:{n:'Weekly',d:7,y:52},w2:{n:'2 weekly',d:14,y:26},w4:{n:'4 weekly',d:28,y:13},m1:{n:'Monthly',m:1,y:12},m2:{n:'2 monthly',m:2,y:6},m3:{n:'3 monthly',m:3,y:4},m6:{n:'6 monthly',m:6,y:2},y1:{n:'Yearly',m:12,y:1}};
 /* Views the summary can switch between */
@@ -36,7 +36,7 @@ const windowEnd=k=>{const p=PER[k],n=today();return p.d?n+p.d*DAY:addMonths(n,p.
 
 /* ---------- Storage: this device only, nothing is ever sent anywhere ---------- */
 const store={mode:'loading',items:{},rev:0,
- load(){try{const v=JSON.parse(localStorage.getItem(KEY)||'{}');this.items=v&&typeof v==='object'?v:{};}catch(e){this.items={};}this.rev++;},
+ load(){try{const v=JSON.parse(localStorage.getItem(KEY)||'{}');this.items=v&&typeof v==='object'?v:{};}catch(e){this.items={};try{const v=localStorage.getItem(KEY);if(v)localStorage.setItem(KEY+'.damaged',v);}catch(x){}}this.rev++;},
  init(){this.load();this.mode='local';render();if(Object.keys(this.items).length)this.keepSafe();},
  keepSafe(){navigator.storage?.persist?.().catch(()=>{});},   /* ask the browser not to clear it when space is short */
  async put(o){const old=this.items[o.id];this.items[o.id]=o;this.rev++;if(this.local()){if(!old)this.keepSafe();return true;}if(old)this.items[o.id]=old;else delete this.items[o.id];return false;},
@@ -269,6 +269,48 @@ function fresh(L,acctId){
  for(const d of Object.values(store.items))if(d.kind==='tx'&&d.acct===acctId)for(const t of d.tx)n.set(sig(t),(n.get(sig(t))||0)+1);
  return L.filter(t=>{const k=sig(t),c=n.get(k)||0;if(c){n.set(k,c-1);return false;}return true;});
 }
+/* The same payments from another file can be worded differently. When most of L is already in E (same amount within 3 days), L is a second copy. Returns L's copies, each with the one it repeats. */
+function copies(E,L){
+ if(E.length<5||L.length<5)return [];
+ const day=t=>t.day??parse(t.d),D=E.map(day),lo=Math.min(...D)-3*DAY,hi=Math.max(...D)+3*DAY,by=new Map(),out=[];let near=0;
+ E.forEach(t=>{const k=Math.round(t.a*100);by.has(k)?by.get(k).push(t):by.set(k,[t]);});
+ [...L].sort((a,b)=>day(a)-day(b)).forEach(t=>{const d=day(t);if(d<lo||d>hi)return;near++;const G=by.get(Math.round(t.a*100))||[];let b=-1;G.forEach((e,i)=>{const g=Math.abs(day(e)-d);if(g<=3*DAY&&(b<0||g<Math.abs(day(G[b])-d)))b=i;});if(b>=0)out.push([t,G.splice(b,1)[0]]);});
+ return out.length>=5&&out.length>=near*.7?out:[];
+}
+/* What a file would add: not already saved, and not a second copy */
+function newIn(f){
+ const id=acct(f.acct)?f.acct:'',all=csvTx(f).tx,L=fresh(all,id);if(!id||!L.length)return {L,dup:0};
+ const left=new Set(L),n=new Map(),sig=t=>`${t.d}|${t.a}|${t.n}`;all.forEach(t=>{if(!left.has(t))n.set(sig(t),(n.get(sig(t))||0)+1);});
+ const E=Object.values(store.items).filter(d=>d.kind==='tx'&&d.acct===id).flatMap(d=>d.tx).filter(t=>{const c=n.get(sig(t));if(c)n.set(sig(t),c-1);return !c;}),C=new Set(copies(E,L).map(x=>x[0]));
+ return {L:f.both?L:L.filter(t=>!C.has(t)),dup:C.size};
+}
+/* Accounts already holding two copies, from imports made at different times */
+let dupRev=-1,dupL=[];
+function doubled(){
+ if(dupRev===store.rev)return dupL;const by=new Map(),out=[];
+ book().forEach(t=>{if(!t.f)by.has(t.acct)?by.get(t.acct).push(t):by.set(t.acct,[t]);});
+ for(const [id,L] of by){
+  if(!acct(id)||cfg().okdup?.includes(id))continue;
+  const at=t=>parseInt(t.i.slice(0,8),36)||0,S0=[...L].sort((a,b)=>at(a)-at(b)),G=[];S0.forEach((t,i)=>{i&&at(t)-at(S0[i-1])<3000?G.at(-1).push(t):G.push([t]);});
+  let have=G[0];const C=[];for(const g of G.slice(1)){const c=copies(have,g);C.push(...c);const x=new Set(c.map(y=>y[0]));have=[...have,...g.filter(t=>!x.has(t))];}
+  if(C.length)out.push({id,C});
+ }
+ dupRev=store.rev;return dupL=out;
+}
+/* Keep the first copy, along with anything you'd changed on the second */
+function dropCopies(id){
+ const d=doubled().find(x=>x.id===id);if(!d)return;
+ const gone=new Set(d.C.map(([t])=>t.i)),keep=new Map(d.C.map(([t,e])=>[e.i,t]));S.sheet=null;
+ edit(`${plural(gone.size,'double-up')} removed`,()=>{
+  patchTx(new Set(keep.keys()),t=>{const o=keep.get(t.i);if(!t.c&&!t.s)for(const k of ['c','to','s','p','one'])if(o[k]&&t[k]==null)t[k]=o[k];return t;});
+  for(const x of Object.values(store.items))if(x.kind==='tx'&&x.tx.some(t=>gone.has(t.i))){const tx=x.tx.filter(t=>!gone.has(t.i));if(tx.length)store.items[x.id]={...x,tx};else delete store.items[x.id];}store.rev++;
+ });
+}
+const dupBtn=()=>doubled().map(d=>`<button class="mbtn" data-act="dup" data-k="${esc(d.id)}">${icon('sort')}<span><b class="flag">Imported twice?</b><span>${esc(acct(d.id).name)} has ${plural(d.C.length,'transaction')} that look doubled up</span></span></button>`).join('');
+function drawDup(o){
+ const d=doubled().find(x=>x.id===o.dup);if(!d){S.sheet=null;$sheet.textContent='';$app.inert=false;return;}
+ $sheet.innerHTML=`<div class="shade" data-act="shut"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Imported twice?"><div class="sec" style="margin:0 0 6px"><h2>Imported twice?</h2><button class="lnk" data-act="shut">Cancel</button></div><p class="hint" style="margin-bottom:10px">${esc(acct(d.id).name)} has the same amounts on nearly the same days from two imports. A few examples:</p>${d.C.slice(0,4).map(([t,e])=>`<div class="row"><span class="t"><small>${esc(unDate(e.day,1))}: ${esc(nice(e.n))}</small><small>${esc(unDate(t.day,1))}: ${esc(nice(t.n))}</small></span><span class="v">${money(Math.abs(t.a))}</span></div>`).join('')}<button class="btn pri" style="margin-top:14px" data-act="dupgo" data-k="${esc(d.id)}">Remove ${plural(d.C.length,'double-up')}</button><button class="btn" style="margin-top:8px" data-act="dupok" data-k="${esc(d.id)}">They're all real</button></div>`;
+}
 /* The end of the account or card number in a file, so SNOUT knows the account next time */
 function refOf(f,rows){
  const i=f.head?f.head.findIndex(c=>/^(this party account|account number|card)$/i.test(c)):-1,top=f.head?rows.slice(0,rows.indexOf(f.head)).flat():rows.slice(0,2).map(r=>r[0]);
@@ -287,7 +329,7 @@ async function openCsv(files){
  S.imp={stage:'csv',q};S.err='';render();scrollTo(0,0);
 }
 const csvFor=f=>({newAcct:fileName(f.name).length>2?fileName(f.name):'',card:f.card||/visa|master|credit/i.test(f.name),flip:false,open:false});
-const csvCard=f=>{const a=acct(f.acct);return a?a.card??(f.card||isCard(a)):f.card;};
+const csvCard=f=>{const a=acct(f.acct);return a?isCard(a)||(a.card==null&&f.card):f.card;};
 /* How far back to import: remembered for next time */
 const CUT={all:'Everything',3:'3 months',12:'1 year',d:'Date'};
 const cutBy=()=>CUT[cfg().cut?.p]?cfg().cut.p:'all';
@@ -298,12 +340,13 @@ function cutBar(){
  return `<div class="f"><span class="lbl">How far back?</span>${seg('cut',['all','3','12','d'].map(k=>[k,CUT[k]]),p)}${p==='d'?`<input class="t-in" type="date" id="cutd" aria-label="Import from" max="${iso(today())}" value="${esc(cfg().cut?.d||'')}">`:''}<p class="hint">${c?`Only payments from ${esc(fmtD(parse(c),{day:'numeric',month:'long',year:'numeric'}))} onwards.`:p==='d'?'Pick the earliest date to import.':'Every payment in the file.'}</p></div>`;
 }
 function vFile(f,i){
- const A=store.accts(),r=csvTx(f),nw=fresh(r.tx,acct(f.acct)?f.acct:''),D=r.tx.map(t=>t.d).sort(),yr=D.length&&D[0].slice(0,4)!==iso(today()).slice(0,4),d=x=>esc(fmtD(parse(x),{day:'numeric',month:'short',...(yr&&{year:'numeric'})})),open=f.open||!r.all;
+ const A=store.accts(),r=csvTx(f),{L:nw,dup}=newIn(f),D=r.tx.map(t=>t.d).sort(),yr=D.length&&D[0].slice(0,4)!==iso(today()).slice(0,4),d=x=>esc(fmtD(parse(x),{day:'numeric',month:'short',...(yr&&{year:'numeric'})})),open=f.open||!r.all;
  const col=(k,l,none)=>`<label class="f"><span class="lbl">${l}</span><select class="t-in" id="map-${i}-${k}" data-q="${i}" data-m="${k}"><option value="-1">${none}</option>${Array.from({length:f.W},(_,j)=>`<option value="${j}" ${f.map[k]===j?'selected':''}>${esc(f.head?.[j]||'Column '+(j+1))} (${esc((f.body.find(b=>b[j])?.[j]||'empty').slice(0,18))})</option>`).join('')}</select></label>`;
  return `<div class="card"><p class="fname">${esc(f.name)}</p>${r.all?`<div class="real" style="border:0;padding:0 0 12px"><span><b class="n">${nw.length?plural(nw.length,'new transaction'):'Nothing new'}</b><br>${D.length?`${d(D[0])} to ${d(D.at(-1))}`:'None in this time'}${r.cut?`<br>${plural(r.cut,'older payment')} left out`:''}</span><span style="text-align:right"><b>${money(sumA(nw.filter(t=>t.a>0)))}</b><br>out</span></div>`:'<p class="err">SNOUT can\'t tell which columns to use. Pick them below.</p>'}
  ${A.length?`<select class="t-in" id="csv-acct-${i}" data-q="${i}" data-c="acct" aria-label="Which account is ${esc(f.name)}?"><option value="">Which account is this?</option>${A.map(a=>`<option value="${esc(a.id)}" ${f.acct===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}<option value="new" ${f.acct==='new'?'selected':''}>+ New account</option></select>`:''}
  ${f.acct==='new'?`<input class="t-in" style="margin-top:8px" id="csv-new-${i}" data-q="${i}" data-c="newAcct" maxlength="40" placeholder="Name this account, e.g. Everyday" aria-label="Account name" autocomplete="off" value="${esc(f.newAcct)}">`:''}
  ${acct(f.acct)?.feed?'<p class="err" style="margin:10px 0 0">This account has a live feed. Importing a file as well can count payments twice.</p>':''}
+ ${dup?`<p class="hint" style="margin-top:10px">${f.both?`${plural(dup,'payment')} may be counted twice.`:`${plural(dup,'payment')} skipped, because this account already has the same amounts on nearly the same days.`}</p><button class="lnk" id="both-${i}" data-act="both" data-k="${i}">${f.both?'Skip them':'Import them anyway'}</button><br>`:''}
  <button class="lnk" data-act="fopen" data-k="${i}" aria-expanded="${open}">${open?'Hide details':'Looks wrong?'}</button>
  ${open?`${r.bad?`<p class="hint">${plural(r.bad,'line')} couldn't be read</p>`:''}${r.tx.slice(0,3).map(t=>txRow(t,1)).join('')}
  ${acct(f.acct)?.card==null?`<div class="f" style="margin-top:14px"><span class="lbl">What kind?</span><div class="seg" role="group">${[[0,'Bank account'],[1,'Credit card']].map(([k,n])=>`<button id="csvcard-${i}-${k}" data-act="csvcard" data-k="${i}|${k}" aria-pressed="${!!k===!!csvCard(f)}">${n}</button>`).join('')}</div></div>`:''}
@@ -311,7 +354,7 @@ function vFile(f,i){
  ${col('date','Date','Choose')}${col('name','Paid to','Choose')}${col('amt','Amount','Separate columns')}${f.map.amt<0?col('out','Money out','None')+col('inn','Money in','None'):''}${col('type','Payment type','None')}`:''}</div>`;
 }
 function vCsv(m){
- const n=m.q.reduce((s,f)=>s+fresh(csvTx(f).tx,acct(f.acct)?f.acct:'').length,0);
+ const n=m.q.reduce((s,f)=>s+newIn(f).L.length,0);
  return bar(m.q.length>1?`${m.q.length} files`:'Import')+`${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}${cutBar()}${m.q.map(vFile).join('')}
  <button class="btn" style="margin-top:18px" data-act="impcancel">Choose different files</button>${dock(n?`Import ${plural(n,'transaction')}`:'Finish','csvsave')}`;
 }
@@ -333,7 +376,7 @@ async function csvSave(){
   let a=acct(f.acct);
   if(!a){const nm=f.newAcct.trim();a=sameName(nm)||{...newAcct(nm),card:!!f.card||isCard({name:nm})};}
   if(!acct(a.id)||a.card==null||(f.ref&&!a.refs?.includes(f.ref))){a={...a,card:!!(a.card??(f.card||isCard(a)))};if(f.ref)a.refs=[...new Set([...(a.refs||[]),f.ref])];if(!await store.put(a))return fail(bad);}
-  f.acct=a.id;const L=fresh(csvTx(f).tx,a.id);if(!await addTx(a.id,L))return fail(bad);
+  f.acct=a.id;const L=newIn(f).L;if(!await addTx(a.id,L))return fail(bad);
   added+=L.length;
  }
  S.busy=false;const n=matched()-was;
@@ -534,7 +577,7 @@ function shut(){S.sheet=S.sheet?.ret||null;render();}
 function answer(v){const o=S.sheet;if(!o?.done)return;S.sheet=o.ret||null;o.done(v);render();}
 function drawSheet(){
  const o=S.sheet;$app.inert=!!o;if(!o){$sheet.textContent='';return;}
- if(o.tx)return drawTx(o);if(o.prof)return drawProf();if(o.pick)return drawCats(o);if(o.same)return drawSame(o);
+ if(o.tx)return drawTx(o);if(o.dup)return drawDup(o);if(o.prof)return drawProf();if(o.pick)return drawCats(o);if(o.same)return drawSame(o);
  const typed=document.getElementById('mvnew')?.value||'';
  $sheet.innerHTML=`<div class="shade" data-act="shut"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Transfer ${o.in?'from':'to'}"><div class="sec" style="margin:0 0 6px"><h2>Transfer ${o.in?'from':'to'}</h2><button class="lnk" data-act="shut">Cancel</button></div><p class="hint" style="margin-bottom:6px;overflow-wrap:anywhere">${esc(o.name)}</p>${store.accts().filter(a=>!o.from.includes(a.id)).map(a=>`<button class="row" data-act="moveto" data-k="${esc(a.id)}"><span class="t"><b class="n">${dot(a)}${esc(a.name)}</b></span></button>`).join('')}<div class="ncb"><input class="t-in" id="mvnew" maxlength="40" placeholder="New account name" aria-label="New account name" autocomplete="off" value="${esc(typed)}"><button class="btn pri" data-act="movenew">Add</button></div><button class="lnk" data-act="moveto" data-k="">An account that isn't in SNOUT</button></div>`;
 }
@@ -600,9 +643,9 @@ function homeRange(o=S.hp){
  if(S.per==='q'){const m=Math.floor(d.getUTCMonth()/3)*3+o*3;return [Date.UTC(y,m,1),Date.UTC(y,m+3,0)];}
  return [Date.UTC(y+o,0,1),Date.UTC(y+o,11,31)];
 }
-const rangeName=([a,b])=>{const A=new Date(a),B=new Date(b),y=A.getUTCFullYear();
- if(A.getUTCDate()===1&&b-a>27*DAY&&b-a<31*DAY)return ymName(iso(a).slice(0,7));if(b-a>300*DAY)return String(y);
- return `${fmtD(a,{day:'numeric',...(A.getUTCMonth()!==B.getUTCMonth()&&{month:'short'})})} to ${fmtD(b,{day:'numeric',month:'short',year:'numeric'})}`;};
+const rangeName=([a,b])=>{const A=new Date(a),B=new Date(b),y=A.getUTCFullYear(),far=y!==B.getUTCFullYear(),one=A.getUTCDate()===1&&new Date(b+DAY).getUTCDate()===1;
+ if(one&&b-a<31*DAY)return ymName(iso(a).slice(0,7));if(one&&!far&&b-a>360*DAY)return String(y);
+ return `${fmtD(a,{day:'numeric',...((far||A.getUTCMonth()!==B.getUTCMonth())&&{month:'short'}),...(far&&{year:'numeric'})})} to ${fmtD(b,{day:'numeric',month:'short',year:'numeric'})}`;};
 const inRange=([a,b])=>book().filter(t=>t.day>=a&&t.day<=b);
 
 /* ---------- Budget: a goal for any category, kept in the period it was typed in ---------- */
@@ -617,16 +660,30 @@ function asideBox(cnt,sum){
 }
 /* ---------- Projected: a typical week, 2 weeks, month or year, from the history you pick ---------- */
 const HIST={1:'1 month',3:'3 months',6:'6 months',12:'12 months'};
-/* L: that history with every amount scaled to one period. Each account is scaled by how much history it has itself, so one imported later isn't undercounted. */
-function project(){
- const B=book(),z=B[0]?.day,first={};if(!B.length)return null;
- B.forEach(t=>first[t.acct]=Math.min(first[t.acct]??Infinity,t.day));
- for(const a of store.accts())if(a.id in first&&a.feedFrom)first[a.id]=Math.min(first[a.id],parse(a.feedFrom));
- const old=Math.min(...Object.values(first)),have=(z-old)/DAY+1;if(have<14)return {have};
- const opts=Object.keys(HIST).filter((n,i,A)=>!i||old<addMonths(z,-A[i-1])+1),n=opts.includes(S.ph)?S.ph:opts.at(-1),a=addMonths(z,-n)+DAY,base=Math.max(a,old),whole=base===a?n/12:(z-base+DAY)/DAY/365,f={},short=[];
- for(const k in first){const late=first[k]>base+10*DAY;f[k]=1/((late?Math.max(28,(z-first[k])/DAY+1)/365:whole)*PER[S.per].y);if(late&&B.some(t=>t.acct===k&&t.ct))short.push([k,first[k]]);}
- return {have,opts,n,R:[base,z],full:base-a<=10*DAY,short,L:B.filter(t=>t.day>=a&&t.s!=='of').map(t=>({...t,a:t.a*f[t.acct]}))};
+/* The last n months with every amount scaled to one period, leaving out one-offs. Each account is scaled by how much history it has itself, so one imported later isn't undercounted. */
+let histRev=-1,histM=new Map();
+function histOf(n,k){
+ const B=book();if(histRev!==store.rev){histRev=store.rev;histM.clear();}const id=n+k;if(histM.has(id))return histM.get(id);
+ let out=null;const z=B[0]?.day,first={};
+ if(B.length){
+  B.forEach(t=>first[t.acct]=Math.min(first[t.acct]??Infinity,t.day));
+  for(const a of store.accts())if(a.id in first&&a.feedFrom)first[a.id]=Math.min(first[a.id],parse(a.feedFrom));
+  const old=Math.min(...Object.values(first)),have=(z-old)/DAY+1;out={have,old,z};
+  if(have>=14){
+   const a=addMonths(z,-n)+DAY,base=Math.max(a,old),whole=base===a?n/12:have/365,f={},short=[];
+   for(const c in first){const late=first[c]>base+10*DAY;f[c]=1/((late?Math.max(28,(z-first[c])/DAY+1)/365:whole)*PER[k].y);if(late&&B.some(t=>t.acct===c&&t.ct))short.push([c,first[c]]);}
+   Object.assign(out,{R:[base,z],full:base-a<=10*DAY,short,L:B.filter(t=>t.day>=a&&t.s!=='of').map(t=>({...t,a:t.a*f[t.acct]}))});
+  }
+ }
+ histM.set(id,out);return out;
 }
+function project(){
+ const h=histOf(1,S.per);if(!h?.L)return h;
+ const opts=Object.keys(HIST).filter((n,i,A)=>!i||h.old<addMonths(h.z,-A[i-1])+1),n=opts.includes(S.ph)?S.ph:opts.at(-1);
+ return {...histOf(+n,S.per),opts,n};
+}
+/* The last 3 months, for averages */
+const lately=(k=S.per)=>{const h=histOf(3,k);return h?.L?h:null;};
 function projNote(P){
  const N=[],day=d=>fmtD(d,{day:'numeric',month:'short'}),y=P.full?12:(P.R[1]-P.R[0])/30.4/DAY;
  if(!P.full)N.push(`Your history starts on ${day(P.R[0])}, so this uses all of it.`);
@@ -636,10 +693,7 @@ function projNote(P){
 }
 
 /* What a category has averaged lately, for one period: up to the last 3 months of transactions */
-function usual(k){
- const B=book();if(!B.length)return {};const z=B[0].day,a=Math.max(B.at(-1).day,z-90*DAY),days=(z-a)/DAY+1;if(days<14)return {};
- const u={};B.forEach(t=>{if(t.ct&&t.s!=='of'&&t.day>=a)u[t.cat]=(u[t.cat]||0)+t.a;});for(const c in u)u[c]*=365/PER[k].y/days;return u;
-}
+function usual(k){const u={};lately(k)?.L.forEach(t=>{if(t.ct)u[t.cat]=(u[t.cat]||0)+t.a;});return u;}
 const goalStr=(g,k)=>g?String(+goalIn(g,k).toFixed(2)):'';
 /* Take what has been typed; goals that weren't touched keep their exact amount */
 function goalsTyped(){
@@ -672,9 +726,9 @@ function pie(P,T){
 /* ---------- Income against spending ---------- */
 const incomeOf=L=>-sumA(L.filter(t=>t.cat==='in'));
 function versus(L,T,W){
- const I=incomeOf(L),any=L.some(t=>t.a<0&&!t.r),max=Math.max(I,T,1),d=I-T,w=v=>v>0?Math.max(1.5,v/max*100):0;
+ const I=incomeOf(L),any=L.some(t=>t.cat==='in'),ask=L.some(t=>t.wait&&t.a<0&&!t.ref),max=Math.max(I,T,1),d=I-T,w=v=>v>0?Math.max(1.5,v/max*100):0;
  return `<div class="vs"><button class="vsr" id="vsin" data-act="income" ${any?'':'disabled'}><span>Income${any?icon('fwd'):''}</span><b>${money(I)}</b></button><div class="vsb" aria-hidden="true"><i style="width:${w(I)}%"></i><u style="width:${w(T)}%"></u></div><div class="vsr"><span>Spent</span><b>${money(T)}</b></div>
- ${any?`<p class="vsd ${d<0?'over':''}">${d<0?`${money(-d)} more spent than came in`:`${money(d)} left over`}${W>0||L.some(t=>t.wait)?', before Unsorted':''}</p>`:'<p class="vsd">No money in yet. Import the account your pay goes into.</p>'}</div>`;
+ ${any?`<p class="vsd ${d<0?'over':''}">${d<0?`${money(-d)} more spent than came in`:`${money(d)} left over`}${W>0||L.some(t=>t.wait)?', before Unsorted':''}</p>`:`<p class="vsd">${ask?'Money in is waiting in Unsorted.':'No income in this time. Import the account your pay goes into.'}</p>`}</div>`;
 }
 /* One category: spent as the bar, its budget as the thin line under it, both on the same scale */
 function catRow(g,c,max){
@@ -695,8 +749,7 @@ const profK=()=>PROF[cfg().prof]?.B?cfg().prof:'std';
 const pset=(k=profK())=>cfg().psets?.[k]||{};
 /* Which bucket a category sits in: your choice, then the profile's, else the first bucket */
 const bucketOf=(c,k=profK())=>{const Q=PROF[k],ok=b=>Q.B.some(x=>x[0]===b),m=pset(k).m?.[c];return ok(m)?m:Q.C[c]||Q.own.find(([,x])=>c.startsWith('u')&&x.test(catName(c)))?.[0]||Q.B[0][0];};
-const lately=()=>{const B=book();if(!B.length)return null;const z=B[0].day,a=Math.max(B.at(-1).day,z-90*DAY),days=(z-a)/DAY+1;return days<14?null:{L:B.filter(t=>t.day>=a&&t.s!=='of'),days};};
-const avgIncome=k=>{const J=S.proj&&S.view==='home'&&k===S.per&&project();if(J?.L)return Math.max(0,incomeOf(J.L));const l=lately();return l?Math.max(0,incomeOf(l.L))*365/PER[k].y/l.days:0;};
+const avgIncome=k=>{const J=S.proj&&S.view==='home'&&k===S.per&&project();if(J?.L)return Math.max(0,incomeOf(J.L));const l=lately(k);return l?Math.max(0,incomeOf(l.L)):0;};
 /* The income you typed, shared by every profile. Older versions kept one for each. */
 const typedInc=()=>'inc' in cfg()?cfg().inc:pset().inc||Object.values(cfg().psets||{}).find(q=>q?.inc?.a>0)?.inc||null;
 const profIncome=(k=S.per)=>{const i=typedInc();return i?.a>0&&PER[i.p]?i.a*PER[i.p].y/PER[k].y:avgIncome(k);};
@@ -713,17 +766,17 @@ function bucketSum(L){
 /* Which payments are behind one line in a bucket */
 const subFit=k=>{const A=pset().a||{},on=id=>!!acct(id)&&PROF[profK()].B.some(b=>b[0]===A[id]);return t=>k[0]==='@'?t.cat==='x'&&t.other===k.slice(1)&&A[t.acct]!==A[t.other]:t.ct&&t.cat===k&&!on(t.acct);};
 function bucketData(L){
- const now=bucketSum(L),l=lately(),was=l&&bucketSum(l.L),f=l?365/PER[S.per].y/l.days:0,inc=profIncome(),k0=profK(),GB=new Map(goals().map(g=>[g.k,goalIn(g)]));
+ const now=bucketSum(L),l=lately(),was=l&&bucketSum(l.L),inc=profIncome(),k0=profK(),GB=new Map(goals().map(g=>[g.k,goalIn(g)]));
  return PROF[k0].B.map(([k,n,pct,d],i)=>{
   const x=now.get(k),w=was?.get(k),s=new Map(x.s),b=inc*pct/100;w?.s.forEach((o,c)=>{if(!s.has(c))s.set(c,{...o,v:0,c:0});});
   GB.forEach((_,c)=>{if(bucketOf(c)===k&&!s.has(c))s.set(c,{k:c,n:catName(c),v:0,c:0});});
   /* Split by your own budgets, or by what each category usually costs, so the parts always add up to the bucket */
-  const sub=[...s.values()].map(o=>{const u=Math.max(0,(w?.s.get(o.k)?.v||0)*f);return {...o,u,w:GB.get(o.k)||u};}),W=sub.reduce((t,o)=>t+o.w,0);
-  return {k,n,d,pct,c:`var(--p${i})`,v:x.v,b,u:w&&w.v>0?w.v*f:0,sub:sub.map(o=>({...o,b:W>0?b*o.w/W:0})).sort((a,b)=>b.v-a.v||b.b-a.b)};
+  const sub=[...s.values()].map(o=>{const u=Math.max(0,w?.s.get(o.k)?.v||0);return {...o,u,w:GB.get(o.k)||u};}),W=sub.reduce((t,o)=>t+o.w,0);
+  return {k,n,d,pct,c:`var(--p${i})`,v:x.v,b,u:w&&w.v>0?w.v:0,sub:sub.map(o=>({...o,b:W>0?b*o.w/W:0})).sort((a,b)=>b.v-a.v||b.b-a.b)};
  });
 }
 /* Money in that could be income, still waiting for an answer */
-const incWait=()=>{const l=lately();return l?-sumA(l.L.filter(t=>t.wait&&t.a<0&&!t.ref))*365/PER[S.per].y/l.days:0;};
+const incWait=()=>{const l=lately();return l?-sumA(l.L.filter(t=>t.wait&&t.a<0&&!t.ref)):0;};
 function bucketList(D){
  const inc=profIncome(),own=typedInc()?.a>0,max=Math.max(1,...D.map(g=>Math.max(g.v,g.b))),open=S.bkt;
  return `<div class="goals"><p class="hint" style="margin:4px 0">${inc>0?`Budgets come from ${own?'your income of':'your average income,'} ${money(inc)} ${S.per==='q'?'every':'a'} ${S.per==='f'?'fortnight':PER[S.per].each}. Inside a bucket, the budget is split by your own budgets or what you usually spend.`:'Buckets get their budget from your average income. Import the account your pay goes into, or type your income under Edit buckets.'}</p>${!own&&incWait()>0?`<p class="hint" style="margin:4px 0"><span class="flag">This may be too low.</span> About ${money(incWait())} ${S.per==='q'?'every':'a'} ${S.per==='f'?'fortnight':PER[S.per].each} of money in is still in Unsorted.</p>`:''}${D.map(g=>{const on=open===g.k,row=catRow({...g,c:0},g.c,max).replace('data-act="hcat"',`data-act="bkt" id="bkt-${g.k}" aria-expanded="${on}"`).replace(`<span>${esc(g.n)}</span>`,`<span class="bn">${esc(g.n)} <small style="display:inline;font-weight:400">${g.pct}%</small>${icon('fwd')}</span>`);
@@ -752,7 +805,7 @@ function spentBox(R,L,J){
  P=[...pos.slice(0,5).map(g=>({n:g.n,v:g.v,c:C[g.k]})),...(rest.length?[{n:rest.length===1?rest[0].n:`${rest.length} others`,v:rest.reduce((s,g)=>s+g.v,0),c:'var(--c5)'}]:[])],pc=v=>{const x=v/PT*100;return x<1?'<1%':Math.round(x)+'%';};
  const D=profK()==='std'?null:bucketData(L);
  if(D){
-  const inc=profIncome(),Z=D.filter(g=>g.v>0),used=Z.reduce((s,g)=>s+g.v,0),ZT=Math.max(inc,used),pz=v=>{const x=v/inc*100;return x>0&&x<1?'<1%':Math.round(x)+'%';},ZP=inc-used>.005?[...Z,{v:inc-used,c:'var(--surface-2)'}]:Z;PB=`${Z.length?`<div class="pieb" id="pieb">${pie(ZP,ZT)}<span class="leg">${(inc>0?D:Z).map(g=>`<span>${dotc(g.c)}<span class="ln">${esc(g.n)}</span><b class="${inc>0&&g.v-g.b>.005?'over':''}">${inc>0?`${pz(g.v)} <small>of ${g.pct}%</small>`:Math.round(g.v/ZT*100)+'%'}</b></span>`).join('')}${inc>0?`<small class="lk">Share of income spent</small>`:''}</span></div>`:'<p class="hint">Nothing sorted in this time.</p>'}${bucketList(D)}<button class="btn" style="margin-top:12px" data-act="buckets">Edit buckets</button>`;
+  const inc=profIncome(),Z=D.filter(g=>g.v>0),used=Z.reduce((s,g)=>s+g.v,0),ZT=Math.max(inc,used),pz=v=>{const x=v/inc*100;return x>0&&x<1?'<1%':Math.round(x)+'%';},ZP=inc-used>.005?[...Z,{v:inc-used,c:'var(--left)'}]:Z;PB=`${Z.length?`<div class="pieb" id="pieb">${pie(ZP,ZT)}<span class="leg">${(inc>0?D:Z).map(g=>`<span>${dotc(g.c)}<span class="ln">${esc(g.n)}</span><b class="${inc>0&&g.v-g.b>.005?'over':''}">${inc>0?`${pz(g.v)} <small>of ${g.pct}%</small>`:Math.round(g.v/ZT*100)+'%'}</b></span>`).join('')}${inc>0?`${inc-used>.005?`<span>${dotc('var(--left)')}<span class="ln">Not spent</span><b>${pz(inc-used)}</b></span>`:''}<small class="lk">Share of income</small>`:''}</span></div>`:'<p class="hint">Nothing sorted in this time.</p>'}${bucketList(D)}<button class="btn" style="margin-top:12px" data-act="buckets">Edit buckets</button>`;
  }
  return `<section class="card sum"><div class="boxt"><h2 class="boxh">${J?'Projected':'Spent'}</h2>${profBtn()}</div><div class="lbl" style="margin-top:10px">${J?`Typical ${S.per==='f'?'2 weeks':PER[S.per].each}`:esc(rangeName(R))}</div><div class="big">${money(T)}</div>${W>0?`<p class="hint" style="margin:-6px 0 12px">Plus ${J?'about ':''}${money(W)} still in Unsorted</p>`:''}${J?`<p class="hint" style="margin:-6px 0 12px">From ${esc(rangeName([R[0],R[1]]))}. Transfers, ignored and one-offs are left out.</p>${projNote(J)}`:''}${versus(L,T,W)}
  ${PB||`${P.length?`<button class="pieb" id="pieb" data-act="pietog" aria-expanded="${S.pieOpen}" aria-label="Spending by category">${pie(P,PT)}<span class="leg">${P.map(p=>`<span>${dotc(p.c)}<span class="ln">${esc(p.n)}</span><b>${pc(p.v)}</b></span>`).join('')}</span></button><button class="lnk pieh" data-act="pietog" tabindex="-1" aria-hidden="true">${S.pieOpen?'Hide categories':'Show every category'}</button>`:'<p class="hint">Nothing sorted in this time.</p>'}${A.length&&(S.pieOpen||!P.length)?`<div class="goals">${A.some(g=>g.b||g.u)?`<p class="hint" style="margin:4px 0">${A.some(g=>g.b)?'The thin line is your budget. ':''}${J?'':`Avg is each ${PER[S.per].each} over the last 3 months.`}</p>`:''}${A.map(g=>catRow(g,C[g.k]||'var(--c5)',max)).join('')}</div>`:''}<button class="btn" style="margin-top:12px" data-act="budget">${B.size?'Edit budgets':'Set budgets'}</button>`}</section>`;
@@ -766,7 +819,7 @@ function vHome(){
  let cnt=0,sum=0;L.forEach(p=>{const d=dates(p,n,end).length;cnt+=d;sum+=d*p.amount;});
  const up=upNext();
  const head=`<div class="top"><div class="date">${esc(fmtD(n,{weekday:'long',day:'numeric',month:'long'}))}</div><button class="back" id="gear" data-act="settings" aria-label="Settings">${icon('gear')}</button></div>${LOGO}<p class="slogan">Nose where it goes</p>`;
- const menu=`<div class="menu">${unBtn()}<button class="mbtn" data-act="txs">${icon('pie')}<span><b>Transactions</b><span>${book().length?'Find or change any of them':'See where all your money goes'}</span></span></button><button class="mbtn" data-act="payments">${icon('list')}<span><b>Payments</b><span>${store.pays().length?plural(store.pays().length,'recurring payment'):'Regular bills and subscriptions'}</span></span></button>${up.length?`<button class="mbtn" data-act="next">${icon('cal')}<span><b>Next up</b><span>${esc(up[0].p.name)}, ${inDays(up[0].t).toLowerCase()}</span></span></button>`:''}<button class="mbtn" data-act="accounts">${icon('card')}<span><b>Accounts</b><span>${store.accts().length?plural(store.accts().length,'account'):'Where the money comes from'}</span></span></button><button class="mbtn" data-act="import">${icon('pdf')}<span><b>Import</b><span>Transactions from your bank</span></span></button></div>`;
+ const menu=`<div class="menu">${dupBtn()}${unBtn()}<button class="mbtn" data-act="txs">${icon('pie')}<span><b>Transactions</b><span>${book().length?'Find or change any of them':'See where all your money goes'}</span></span></button><button class="mbtn" data-act="payments">${icon('list')}<span><b>Payments</b><span>${store.pays().length?plural(store.pays().length,'recurring payment'):'Regular bills and subscriptions'}</span></span></button>${up.length?`<button class="mbtn" data-act="next">${icon('cal')}<span><b>Next up</b><span>${esc(up[0].p.name)}, ${inDays(up[0].t).toLowerCase()}</span></span></button>`:''}<button class="mbtn" data-act="accounts">${icon('card')}<span><b>Accounts</b><span>${store.accts().length?plural(store.accts().length,'account'):'Where the money comes from'}</span></span></button><button class="mbtn" data-act="import">${icon('pdf')}<span><b>Import</b><span>Transactions from your bank</span></span></button></div>`;
  if(!store.pays().length&&!book().length&&!goals().length)return head+`<div class="card empty"><b>This little piggy is empty</b>Add your rent, power, phone or subscriptions and SNOUT works out what they cost you each week, 2 weeks, month and year. Or import a CSV from your bank and it finds them for you.</div>${menu}`;
  const R=homeRange(),RL=inRange(R),old=book().at(-1),J=S.proj&&old?project():null;
  return head+perSeg()+(old?`<div style="height:8px"></div>${seg('proj',[['','Actual'],['1','Projected']],J?'1':'')}`:'')+`${J?(J.L?`<div class="f" style="margin:12px 0"><span class="lbl">Based on the last</span>${seg('hist',J.opts.map(n=>[n,HIST[n]]),J.n)}</div>`:'<div style="height:12px"></div>'):old?`<div class="mon hmon"><button class="back" id="hprev" data-act="hper" data-k="-1" aria-label="Earlier" ${old.day>=R[0]?'disabled':''}>${icon('back')}</button><b>${esc(rangeName(R))}</b><button class="back" id="hnext" data-act="hper" data-k="1" aria-label="Later" ${S.hp>=0?'disabled':''}>${icon('fwd')}</button></div>`:'<div style="height:12px"></div>'}${J?(J.L?spentBox(J.R,J.L,J):'<div class="card empty"><b>Not enough history yet</b>Projections need at least 2 weeks of transactions.</div>'):old?spentBox(R,RL):asideBox(cnt,sum)}${menu}`;
@@ -849,7 +902,7 @@ function clean(I){
   if(x.kind==='acct'&&str(x.name))out[id]={id,kind:'acct',name:str(x.name,40),color:(+x.color||0)%6,...(typeof x.card==='boolean'&&{card:x.card}),...(str(x.feed)&&day(x.feedFrom)&&{feed:str(x.feed),feedFrom:x.feedFrom,...(day(x.feedTo)&&{feedTo:x.feedTo})}),...(Array.isArray(x.refs)&&{refs:x.refs.filter(v=>/^\d{4,5}$/.test(v)).slice(0,20)})};
   else if(x.kind==='pay'&&str(x.name)&&+x.amount>0&&Object.hasOwn(FREQ,x.freq)&&day(x.date))out[id]={id,kind:'pay',name:str(x.name,60),amount:+x.amount,freq:x.freq,date:x.date,acct:str(x.acct),paused:!!x.paused,how:how(x.how),cat:str(x.cat),key:str(x.key),fix:!!x.fix,...(x.ok&&{ok:1})};
   else if(x.kind==='tx'&&Array.isArray(x.tx))out[id]={id,kind:'tx',acct:str(x.acct),ym:str(x.ym,7),tx:x.tx.filter(t=>t&&day(t.d)&&Number.isFinite(t.a)&&str(t.n)&&str(t.i)).map(t=>{const o={i:str(t.i),d:t.d,a:t.a,n:str(t.n),h:how(t.h)};if(str(t.y))o.y=str(t.y);if(str(t.c))o.c=str(t.c);if(t.c&&t.p)o.p=1;if(how(t.o))o.o=t.o;if(t.r)o.r=1;if(t.one)o.one=1;if(str(t.to))o.to=str(t.to);if(str(t.f))o.f=str(t.f);if(t.s==='ig'||t.s==='of')o.s=t.s;return o;})};
-  else if(x.kind==='cfg'&&id==='cfg')out.cfg={id,kind:'cfg',cats:(Array.isArray(x.cats)?x.cats:[]).filter(c=>str(c?.k)&&str(c.n)).map(c=>({k:str(c.k),n:str(c.n,30)})),rules:(Array.isArray(x.rules)?x.rules:[]).filter(q=>str(q?.k)).map(q=>({k:str(q.k),...(str(q.c)&&{c:str(q.c)}),...(how(q.h)&&{h:q.h}),...(['in','x'].includes(q.i)&&{i:q.i}),...(q.ia&&typeof q.ia==='object'&&{ia:Object.fromEntries(Object.entries(q.ia).filter(([a,b])=>/^[\w-]+$/.test(a)&&(b==='in'||b==='x')))})})),fav:(Array.isArray(x.fav)?x.fav:[]).filter(v=>str(v)),csort:x.csort==='az'?'az':'n',...(CUT[x.cut?.p]&&{cut:{p:x.cut.p,...(day(x.cut.d)&&{d:x.cut.d})}}),prof:PROF[x.prof]?x.prof:'std',...('inc' in x&&{inc:+x.inc?.a>0&&Object.hasOwn(PER,x.inc.p)?{a:+x.inc.a,p:x.inc.p}:null}),psets:Object.fromEntries(Object.keys(PROF).filter(k=>PROF[k].B&&x.psets?.[k]).map(k=>{const q=x.psets[k],mp=o=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([a,b])=>str(a)&&PROF[k].B.some(z=>z[0]===b)));return [k,{m:mp(q.m),a:mp(q.a),...(+q.inc?.a>0&&Object.hasOwn(PER,q.inc.p)&&{inc:{a:+q.inc.a,p:q.inc.p}})}];})),goals:(Array.isArray(x.goals)?x.goals:[]).filter(g=>str(g?.k)&&+g.a>0&&Object.hasOwn(PER,g.p)).map(g=>({k:str(g.k),a:+g.a,p:g.p})),links:(Array.isArray(x.links)?x.links:[]).filter(l=>str(l?.k)&&str(l.f)&&str(l.to)).map(l=>({k:str(l.k),f:str(l.f),a:+l.a||0,to:str(l.to),...(l.in&&{in:1})})),no:(Array.isArray(x.no)?x.no:[]).filter(v=>typeof v==='string')};
+  else if(x.kind==='cfg'&&id==='cfg')out.cfg={id,kind:'cfg',cats:(Array.isArray(x.cats)?x.cats:[]).filter(c=>str(c?.k)&&str(c.n)).map(c=>({k:str(c.k),n:str(c.n,30)})),rules:(Array.isArray(x.rules)?x.rules:[]).filter(q=>str(q?.k)).map(q=>({k:str(q.k),...(str(q.c)&&{c:str(q.c)}),...(how(q.h)&&{h:q.h}),...(['in','x'].includes(q.i)&&{i:q.i}),...(q.ia&&typeof q.ia==='object'&&{ia:Object.fromEntries(Object.entries(q.ia).filter(([a,b])=>/^[\w-]+$/.test(a)&&(b==='in'||b==='x')))})})),okdup:(Array.isArray(x.okdup)?x.okdup:[]).filter(v=>str(v)),fav:(Array.isArray(x.fav)?x.fav:[]).filter(v=>str(v)),csort:x.csort==='az'?'az':'n',...(CUT[x.cut?.p]&&{cut:{p:x.cut.p,...(day(x.cut.d)&&{d:x.cut.d})}}),prof:PROF[x.prof]?x.prof:'std',...('inc' in x&&{inc:+x.inc?.a>0&&Object.hasOwn(PER,x.inc.p)?{a:+x.inc.a,p:x.inc.p}:null}),psets:Object.fromEntries(Object.keys(PROF).filter(k=>PROF[k].B&&x.psets?.[k]).map(k=>{const q=x.psets[k],mp=o=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([a,b])=>str(a)&&PROF[k].B.some(z=>z[0]===b)));return [k,{m:mp(q.m),a:mp(q.a),...(+q.inc?.a>0&&Object.hasOwn(PER,q.inc.p)&&{inc:{a:+q.inc.a,p:q.inc.p}})}];})),goals:(Array.isArray(x.goals)?x.goals:[]).filter(g=>str(g?.k)&&+g.a>0&&Object.hasOwn(PER,g.p)).map(g=>({k:str(g.k),a:+g.a,p:g.p})),links:(Array.isArray(x.links)?x.links:[]).filter(l=>str(l?.k)&&str(l.f)&&str(l.to)).map(l=>({k:str(l.k),f:str(l.f),a:+l.a||0,to:str(l.to),...(l.in&&{in:1})})),no:(Array.isArray(x.no)?x.no:[]).filter(v=>typeof v==='string')};
  }
  return {...out};
 }
@@ -1056,6 +1109,7 @@ const ACT={...FEEDS,
  unall(){const G=readyReg();if(G.length)edit(`${plural(G.length,'payment')} added`,()=>G.forEach(g=>addPay(g.L[0],g.x,g.x.freq,same(g.L,t=>t.base)||'')));},
  up(k){const u=cu();u.p=k;u.ym='';render();},upmon(k){const u=cu(),n=ymAdd(u.ym||lastYm(),k*u.p);u.ym=n>=lastYm()?'':n;render();},
  async delcat(k){if(S.confirm!==k){S.confirm=k;return render();}S.confirm=false;if(!await saveCfg({cats:cfg().cats.filter(c=>c.k!==k)}))toast('Could not delete. Try again.');render();},
+ dup(k){sheet({dup:k});},dupgo:dropCopies,async dupok(k){S.sheet=null;if(!await saveCfg({okdup:[...(cfg().okdup||[]),k]}))toast('Could not save. Try again.');render();},both(k){const f=S.imp.q[k];f.both=!f.both;render();},
  movepay:payMove,moveto:answer,movenew:moveNew,shut,fopen(k){const f=S.imp.q[k];f.open=!f.open;render();},
  csvcard(k){const [i,v]=k.split('|');S.imp.q[i].card=v==='1';render();},csvsave:csvSave,async cut(k){if(!await saveCfg({cut:{...cfg().cut,p:k}}))toast('Could not save. Try again.');render();},kind(k){S.draft.card=k==='1';render();},
  asktx(){S.confirm='tx';render();},async deltx(){S.busy=true;for(const d of Object.values(store.items).filter(d=>d.kind==='tx'&&d.acct===S.draft.id))if(!await store.del(d.id))return fail('Could not remove them all. Try again.');S.busy=false;S.confirm=false;render();toast('Transactions removed');},
@@ -1095,7 +1149,7 @@ document.addEventListener('input',e=>{const t=e.target;
  if(t.id==='keepv'){S.keepV=t.checked;return;}
  if(t.dataset?.tick!=null){const u=S.un;t.checked?u.sel.add(t.dataset.tick):u.sel.delete(t.dataset.tick);render();return;}
  if(t.dataset?.same&&S.sheet?.same){S.sheet.same[t.dataset.same].on=t.checked;render();return;}
- if(t.dataset?.up){S.up[t.dataset.up]=t.value;return;}
+ if(t.dataset?.up){cu()[t.dataset.up]=t.value;return;}
  if(t.id==='nc'){S.ncv=t.value;return;}
  const f=e.target.dataset?.f;if(f&&S.draft){S.draft[f]=e.target.value;if(f==='acct')render();}});
 document.addEventListener('change',e=>{if(e.target.id==='cutd')saveCfg({cut:{p:'d',d:e.target.value}}).then(render);else if(e.target.dataset?.up)render();else if(e.target.id==='csvs'&&e.target.files.length)openCsv([...e.target.files]);else if(e.target.id==='restore'&&e.target.files.length)readBackup(e.target.files[0]);});

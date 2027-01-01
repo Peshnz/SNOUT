@@ -2,7 +2,7 @@
 'use strict';
 /* ---------- Setup ---------- */
 const $app=document.getElementById('app'),$layer=document.getElementById('layer');
-const VER=30,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
+const VER=31,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
 /* How often a payment repeats: d = every n days, m = every n months, y = times a year */
 const FREQ={w1:{n:'Weekly',d:7,y:52},w2:{n:'2 weekly',d:14,y:26},w4:{n:'4 weekly',d:28,y:13},m1:{n:'Monthly',m:1,y:12},m2:{n:'2 monthly',m:2,y:6},m3:{n:'3 monthly',m:3,y:4},m6:{n:'6 monthly',m:6,y:2},y1:{n:'Yearly',m:12,y:1}};
 /* Views the summary can switch between */
@@ -112,7 +112,9 @@ const star=c=>`<button type="button" class="star" id="star-${esc(c.k)}" data-act
 const catSort=()=>seg('csort',[['n','Most used'],['az','A to Z']],cfg().csort==='az'?'az':'n');
 const catBtn=(act,k,v,none='Category')=>`<button type="button" class="t-in catb" id="cb-${esc(String(k).replace(/ /g,'-'))}" data-act="${act}" data-k="${esc(k)}"><span>${esc(catName(v)||none)}</span>${icon('fwd')}</button>`;
 /* Called a credit card means it is one, however it was first imported */
-const isCard=a=>!!a&&(/credit ?card/i.test(a.name)||(a.card??/credit|visa|master ?card|amex/i.test(a.name)));
+/* A loan's own entries never count: the payments into it are the spending */
+const isLoan=a=>!!a&&(a.loan??/\b(home ?loans?|mortgage|loans?)\b/i.test(a.name)),isHome=a=>/home|house|mortgage/i.test(a?.name||'');
+const isCard=a=>!!a&&!a.loan&&(/credit ?card/i.test(a.name)||(a.card??/credit|visa|master ?card|amex/i.test(a.name)));
 /* The part of a payee's name that stays the same from one transaction to the next */
 const payee=n=>{const raw=String(n).toLowerCase();
  const k=raw.replace(/\bw\/d\b/g,' ').replace(/\d{1,2} ?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*/g,' ').replace(/[^a-z]+/g,' ').replace(/new zealand/g,' ').replace(/\b(visa|mastercard|eftpos|pos|purchase|card|debit|credit|direct|automatic|payment|bill|ending|account|to|from|the|ltd|limited|nz|nzl)\b/g,' ').trim().split(/ +/).slice(0,3).join(' ');
@@ -131,13 +133,13 @@ let bookRev=-1,bookL=[],askL=[],movedP=new Map();
 function book(){
  if(bookRev===store.rev)return bookL;
  const rules=new Map((cfg().rules||[]).map(r=>[r.k,r])),pays=store.pays().map(p=>({p,k:p.key||payee(p.name),s:norm(p.name)})),ok=new Set(allCats().map(c=>c[0]).concat('x','in'));
- const A=store.accts().map(a=>({id:a.id,w:words(a.name)})),cards=new Set(store.accts().filter(isCard).map(a=>a.id)),L=[];
+ const A=store.accts().map(a=>({id:a.id,w:words(a.name)})),cards=new Set(store.accts().filter(isCard).map(a=>a.id)),loans=new Map(store.accts().filter(isLoan).map(a=>[a.id,a])),L=[];
  for(const doc of Object.values(store.items))if(doc.kind==='tx')for(const t of doc.tx||[]){const key=payee(t.n);L.push({...t,acct:doc.acct,doc:doc.id,key,day:parse(t.d),rule:rules.get(key)});}
  const pick=(...c)=>c.find(k=>k&&ok.has(k))||'',K=links(),open=t=>!t.c||t.c==='x';
  /* "Transfer to Holiday" when you have an account called Holiday */
  const named=t=>{if(!/\b(transfer|tfr|trf|xfer)\b/i.test(t.n))return '';const W=new Set(words(t.n)),M=A.filter(a=>a.id!==t.acct&&a.w.length&&a.w.every(w=>W.has(w)));return M.length===1?M[0].id:'';};
  for(const t of L){
-  t.card=cards.has(t.acct);
+  t.card=cards.has(t.acct);t.loan=loans.has(t.acct);if(t.loan)continue;
   if(t.a<0){
    t.say=inRule(t);if(t.card&&t.say==='in')t.say='';t.ref=!!t.r||(t.card&&!CARDPAY.test(say(t)));
    if(open(t))t.link=t.to||K.find(l=>l.in&&l.k===t.key&&l.f===t.acct)?.to||(t.say?'':named(t));
@@ -146,12 +148,21 @@ function book(){
   t.reg=t.one||t.s?null:pays.find(({p,k,s})=>(!p.fix||Math.abs(p.amount-t.a)<.01)&&(p.key?k===t.key:s.length>2&&!k.startsWith('raw ')&&((' '+t.key+' ').includes(' '+k+' ')||norm(t.key).startsWith(s))))?.p||null;
   if(open(t)){const M=K.filter(l=>!l.in&&l.k===t.key&&l.f===t.acct&&(!l.a||Math.abs(l.a-t.a)<.01));t.link=t.to||(M.find(l=>l.a)||M[0])?.to||(t.rule?.c||t.reg?'':named(t));}
  }
+ /* A payment that lands on a loan is the repayment: counted once, here, and never as a transfer */
+ const owed=new Map();L.forEach(t=>{if(t.loan&&t.a<0){const c=Math.round(-t.a*100);owed.has(c)?owed.get(c).push(t):owed.set(c,[t]);}});
+ L.forEach(t=>{
+  if(t.loan||t.a<=0||t.s==='ig'||!open(t))return;
+  if(t.link&&!loans.has(t.link))return;
+  let b=null,far=4*DAY;for(const i of owed.get(Math.round(t.a*100))||[]){const g=Math.abs(i.day-t.day);if(!i.paid&&g<=far&&(!t.link||i.acct===t.link)&&(!b||g<far)){b=i;far=g;}}
+  if(b&&(t.link||!EVERYDAY.includes(guessCat(t.n)))){b.paid=true;t.loanTo=b.acct;}else if(t.link)t.loanTo=t.link;
+  if(t.loanTo)t.link='';
+ });
  /* Money that leaves one of your accounts and lands in another is a move, not spending or income. What you've said always wins. */
  const ins=new Map(),range={};
- L.forEach(t=>{const g=range[t.acct]??=[t.day,t.day];g[0]=Math.min(g[0],t.day);g[1]=Math.max(g[1],t.day);if(t.a<0&&t.s!=='ig'&&open(t)){const c=Math.round(-t.a*100);ins.has(c)?ins.get(c).push(t):ins.set(c,[t]);}});
+ L.forEach(t=>{const g=range[t.acct]??=[t.day,t.day];g[0]=Math.min(g[0],t.day);g[1]=Math.max(g[1],t.day);if(t.a<0&&!t.loan&&t.s!=='ig'&&open(t)){const c=Math.round(-t.a*100);ins.has(c)?ins.get(c).push(t):ins.set(c,[t]);}});
  const near=(t,fit)=>{let b=null,far=4*DAY;for(const i of ins.get(Math.round(t.a*100))||[]){const g=Math.abs(i.day-t.day);if(!i.pair&&i.acct!==t.acct&&g<=far&&(!i.link||i.link===t.acct)&&fit(i)&&(!b||g<far)){b=i;far=g;}}return b;};
  const match=(t,fit)=>{const b=near(t,fit);if(b){b.pair=t.pair=true;t.other=b.acct;b.other=t.acct;}};
- const outs=L.filter(t=>t.a>0&&t.s!=='ig'&&open(t)),mine=t=>t.rule?.c&&t.rule.c!=='x';
+ const outs=L.filter(t=>t.a>0&&!t.loanTo&&t.s!=='ig'&&open(t)),mine=t=>t.rule?.c&&t.rule.c!=='x';
  outs.forEach(t=>{if(t.link)match(t,i=>i.acct===t.link);});
  outs.forEach(t=>{if(!t.pair)match(t,i=>i.link===t.acct&&(!t.link||t.link===i.acct));});
  /* Paying off a card is never spending, because the card's own purchases already are */
@@ -161,7 +172,7 @@ function book(){
  outs.forEach(t=>{if(t.pair||t.link||!(mine(t)||t.reg))return;const i=near(t,i=>i.say!=='in'&&(MOVEY.test(say(t))||MOVEY.test(say(i))));if(i){i.half=i.pair=true;i.other=t.acct;}});
  /* The same sender into the same account, outside what's been imported for the other one, is the same transfer */
  const from=new Map();L.forEach(t=>{if(t.a<0&&t.pair){const k=t.acct+'|'+t.key,g=from.get(k)||{o:new Set(),n:0,sure:false};g.o.add(t.other);g.n++;if(t.link||K.some(l=>!l.in&&l.f===t.other&&l.to===t.acct))g.sure=true;from.set(k,g);}});
- L.forEach(t=>{if(t.a>=0||t.pair||t.link||t.ref||t.c||t.say)return;const g=from.get(t.acct+'|'+t.key);if(!g||g.o.size>1)return;const o=[...g.o][0],[a,b]=range[o];if(g.sure||(g.n>1&&(t.day<a-4*DAY||t.day>b+4*DAY)))t.link=o;});
+ L.forEach(t=>{if(t.a>=0||t.loan||t.pair||t.link||t.ref||t.c||t.say)return;const g=from.get(t.acct+'|'+t.key);if(!g||g.o.size>1)return;const o=[...g.o][0],[a,b]=range[o];if(g.sure||(g.n>1&&(t.day<a-4*DAY||t.day>b+4*DAY)))t.link=o;});
  const seen=new Map();outs.forEach(t=>{if(t.pair){const k=t.acct+'|'+t.key,g=seen.get(k)||[];g.push(t.other);seen.set(k,g);}});
  outs.forEach(t=>{if(t.pair||t.link||mine(t)||EVERYDAY.includes(guessCat(t.n)))return;const g=seen.get(t.acct+'|'+t.key);if(!g||g.length<2||g.some(o=>o!==g[0]))return;const [a,b]=range[g[0]];if(t.day<a-4*DAY||t.day>b+4*DAY)t.link=g[0];});
  const own=new Set(store.accts().map(a=>norm(a.name)));
@@ -175,12 +186,12 @@ function book(){
  movedP=new Map();
  for(const t of L){
   if(!t.other)t.other=t.link||'';
-  t.cat=t.a>0?pick(t.c,(t.link||t.pair)&&'x',t.rule?.c,OWN.test(say(t))&&'x',t.reg?.cat,guessCat(t.n)):inCat(t);
+  t.cat=t.loan?'ln':t.loanTo?pick(t.c!=='x'&&t.c,t.rule?.c!=='x'&&t.rule?.c,t.reg?.cat,isHome(loans.get(t.loanTo))?'hou':'loa'):t.a>0?pick(t.c,(t.link||t.pair)&&'x',t.rule?.c,OWN.test(say(t))&&'x',t.reg?.cat,guessCat(t.n)):inCat(t);
   if(t.cat!=='x')t.other='';
   t.how=t.o||t.rule?.h||t.h||'';t.base=t.cat;
   if(t.reg&&(t.cat==='x'||t.s==='ig')){const o=movedP.get(t.reg.id);if(!o||t.day>o.day)movedP.set(t.reg.id,{day:t.day,x:t.cat==='x'&&t.s!=='ig',to:t.other});t.reg=null;}
   else if(t.reg){const o=movedP.get(t.reg.id);if(!o||t.day>=o.day)movedP.set(t.reg.id,{day:t.day,x:false});}
-  if(t.s==='ig')t.cat='ig';t.on=!['x','in','ig'].includes(t.cat);
+  if(t.s==='ig')t.cat='ig';t.on=!['x','in','ig','ln'].includes(t.cat);
  }
  for(const [k,v] of movedP)if(!v.x)movedP.delete(k);
  bookRev=store.rev;bookL=L.sort((a,b)=>b.day-a.day);
@@ -417,8 +428,8 @@ function detect(){
 const ymAdd=(ym,n)=>iso(addMonths(parse(ym+'-01'),n)).slice(0,7),ymName=(ym,o={month:'long',year:'numeric'})=>fmtD(parse(ym+'-01'),o);
 const lastYm=()=>book()[0]?.d.slice(0,7)||iso(today()).slice(0,7);
 /* pay, in, ref (a refund), x (transfer), of (one-off), ig (ignored), or '' when SNOUT needs to ask */
-const kindOf=t=>t.s==='ig'?'ig':t.cat==='x'?'x':t.s==='of'?'of':t.a>0?'pay':t.cat==='in'?'in':t.cat||t.ref?'ref':'';
-const KIND={pay:'Payment',in:'Income',ref:'Refund',x:'Transfer',of:'One-off',ig:'Ignored','':'Income or transfer?'};
+const kindOf=t=>t.s==='ig'?'ig':t.cat==='ln'?'ln':t.cat==='x'?'x':t.s==='of'?'of':t.a>0?'pay':t.cat==='in'?'in':t.cat||t.ref?'ref':'';
+const KIND={pay:'Payment',in:'Income',ref:'Refund',x:'Transfer',of:'One-off',ig:'Ignored',ln:'On the loan, not counted','':'Income or transfer?'};
 const same=(L,f)=>L.every(t=>f(t)===f(L[0]))?f(L[0]):null;
 /* Everything from the same payee, leaving alone any you've changed one at a time */
 const scopeAll=(t,fix)=>book().filter(x=>x.key===t.key&&x.a>0===t.a>0&&(t.a>0||x.acct===t.acct)&&(x.i===t.i||(!x.s&&(!x.c||x.p)))&&(!fix||Math.abs(x.a-fix)<.01));
@@ -472,7 +483,7 @@ const sheetTx=()=>{const o=S.sheet,t=book().find(x=>x.i===o.tx);if(!t)return nul
 function drawTx(o){
  const q=sheetTx();if(!q){S.sheet=null;$sheet.textContent='';$app.inert=false;return;}const {t,n,g}=q;
  const y=$sheet.querySelector('.sheet')?.scrollTop||0,f=document.activeElement?.id;
- $sheet.innerHTML=`<div class="shade" data-act="shut"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Transaction">${txCard('tx',g,`<div class="txh"><b class="n">${esc(nice(t.n))}</b><b class="amtx ${t.a<0?'plus':''}">${t.a<0?'+':''}${money(Math.abs(t.a))}</b><p class="hint">${esc(fmtD(t.day,{weekday:'short',day:'numeric',month:'short',year:'numeric'}))}<br>${dot(acct(t.acct))}${esc(acct(t.acct)?.name||'No account')}</p></div>${n>1?`<div class="f"><span class="lbl">Change</span>${seg('scope',[['0','Just this one'],['1',`All ${n} from here`]],o.all?'1':'0')}</div>`:''}`)}<button class="btn pri" style="margin-top:16px" data-act="shut">Done</button></div>`;
+ $sheet.innerHTML=`<div class="shade" data-act="shut"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Transaction">${(t.loan?(_,__,h)=>h+`<p class="hint">This is on the loan itself, so it isn't counted. The payment from your bank account is what counts as spending.</p>`:txCard)('tx',g,`<div class="txh"><b class="n">${esc(nice(t.n))}</b><b class="amtx ${t.a<0?'plus':''}">${t.a<0?'+':''}${money(Math.abs(t.a))}</b><p class="hint">${esc(fmtD(t.day,{weekday:'short',day:'numeric',month:'short',year:'numeric'}))}<br>${dot(acct(t.acct))}${esc(acct(t.acct)?.name||'No account')}${t.loanTo?`<br>Loan payment to ${esc(acct(t.loanTo)?.name||'your loan')}, counted once`:''}</p></div>${n>1&&!t.loan?`<div class="f"><span class="lbl">Change</span>${seg('scope',[['0','Just this one'],['1',`All ${n} from here`]],o.all?'1':'0')}</div>`:''}`)}<button class="btn pri" style="margin-top:16px" data-act="shut">Done</button></div>`;
  $sheet.querySelector('.sheet').scrollTop=y;if(f)document.getElementById(f)?.focus({preventScroll:true});
 }
 /* A choice has been made on a card */
@@ -498,7 +509,7 @@ function toTransfer(g){
 }
 function askAcct(g){
  const out=g.L[0].a>0,A=[...new Set(g.L.map(t=>t.acct))];
- sheet({acct:1,in:!out,name:what(g)===nice(g.L[0].n)?`${nice(g.L[0].n)}, ${money(Math.abs(g.L[0].a))}`:`${nice(g.L[0].n)}, ${what(g)}`,from:A.length===1?A:[],ret:S.sheet,done(id){const was=matched();edit(()=>{const m=matched()-was;return `${id?`Transfer ${out?'to':'from'} ${acct(id).name}`:'Marked as a transfer'}${m>0?`, ${m} matched`:''}`;},()=>setKind(g,'x',id));}});
+ sheet({acct:1,in:!out,name:what(g)===nice(g.L[0].n)?`${nice(g.L[0].n)}, ${money(Math.abs(g.L[0].a))}`:`${nice(g.L[0].n)}, ${what(g)}`,from:A.length===1?A:[],ret:S.sheet,done(id){const was=matched();edit(()=>{const m=matched()-was;return `${id&&out&&isLoan(acct(id))?`Loan payment to ${acct(id).name}`:id?`Transfer ${out?'to':'from'} ${acct(id).name}`:'Marked as a transfer'}${m>0?`, ${m} matched`:''}`;},()=>setKind(g,'x',id));}});
 }
 function askCat(g,done){const v=same(g.L,t=>t.base);sheet({pick:1,name:nice(g.L[0].n)+(g.L.length>1?`, ${what(g)}`:''),v:v&&v!=='x'&&v!=='in'?v:'',ret:S.sheet,done:done||(c=>sortAs([g],c))});}
 /* Category for one card or several. Anything spotted as regular is added to Payments at the same time. */
@@ -524,7 +535,7 @@ function setReg(g,v){
 
 /* ---------- Lists of transactions ---------- */
 const txRow=(t,plain)=>{const k=kindOf(t),l=k==='x'?moveName(t):k==='pay'||k==='ref'||k==='of'?(t.cat==='in'?'Income':catName(t.cat)||'Not sorted'):KIND[k];
- const i=`<span class="day"><b>${fmtD(t.day??parse(t.d),{day:'numeric'})}</b><span>${fmtD(t.day??parse(t.d),{month:'short'})}</span></span><span class="t"><b class="n">${esc(nice(t.n))}</b><small>${plain?(t.a<0?'Money in':'Payment'):`${t.wait?`<span class="flag">${esc(l)}</span>`:esc(l)}${k==='ref'?' · Refund':''}${k==='of'?' · One-off':''}${t.reg?' · Regular':''}</small><small>${dot(acct(t.acct))}${esc(acct(t.acct)?.name||'No account')}`}</small></span><span class="v ${t.a<0?'plus':''}">${t.a<0?'+':''}${money(Math.abs(t.a))}</span>`;
+ const i=`<span class="day"><b>${fmtD(t.day??parse(t.d),{day:'numeric'})}</b><span>${fmtD(t.day??parse(t.d),{month:'short'})}</span></span><span class="t"><b class="n">${esc(nice(t.n))}</b><small>${plain?(t.a<0?'Money in':'Payment'):`${t.wait?`<span class="flag">${esc(l)}</span>`:esc(l)}${k==='ref'?' · Refund':''}${k==='of'?' · One-off':''}${t.reg?' · Regular':''}${t.loanTo?' · Loan payment':''}</small><small>${dot(acct(t.acct))}${esc(acct(t.acct)?.name||'No account')}`}</small></span><span class="v ${t.a<0?'plus':''}">${t.a<0?'+':''}${money(Math.abs(t.a))}</span>`;
  return plain?`<div class="row">${i}</div>`:`<button class="row ${k==='ig'?'off':''}" data-act="tx" data-k="${esc(t.i)}">${i}</button>`;};
 function groups(L){const G=new Map();L.forEach(t=>{const g=G.get(t.cat);g?(g.v+=t.a,g.c++):G.set(t.cat,{k:t.cat,n:catName(t.cat),v:t.a,c:1});});return [...G.values()].sort((a,b)=>b.v-a.v);}
 /* One time filter, used by Transactions and Unsorted */
@@ -834,7 +845,7 @@ function vHome(){
  let cnt=0,sum=0;L.forEach(p=>{const d=dates(p,n,end).length;cnt+=d;sum+=d*p.amount;});
  const up=upNext();
  const head=`<div class="top"><div class="date">${esc(fmtD(n,{weekday:'long',day:'numeric',month:'long'}))}</div><button class="back" id="gear" data-act="settings" aria-label="Settings">${icon('gear')}</button></div>${LOGO}<p class="slogan">Nose where it goes</p>`;
- const menu=`<div class="menu">${dupBtn()}${unBtn()}<button class="mbtn" data-act="txs">${icon('pie')}<span><b>Transactions</b><span>${book().length?'Find or change any of them':'See where all your money goes'}</span></span></button><button class="mbtn" data-act="payments">${icon('list')}<span><b>Payments</b><span>${store.pays().length?plural(store.pays().length,'recurring payment'):'Regular bills and subscriptions'}</span></span></button>${up.length?`<button class="mbtn" data-act="next">${icon('cal')}<span><b>Next up</b><span>${esc(up[0].p.name)}, ${inDays(up[0].t).toLowerCase()}</span></span></button>`:''}<button class="mbtn" data-act="accounts">${icon('card')}<span><b>Accounts</b><span>${store.accts().length?plural(store.accts().length,'account'):'Where the money comes from'}</span></span></button><button class="mbtn" data-act="import">${icon('pdf')}<span><b>Import</b><span>Transactions from your bank</span></span></button></div>`;
+ const menu=`<div class="menu">${dupBtn()}${unBtn()}<button class="mbtn" data-act="txs">${icon('pie')}<span><b>Transactions</b><span>${book().length?'Find or change any of them':'See where all your money goes'}</span></span></button><button class="mbtn" data-act="payments">${icon('list')}<span><b>Payments</b><span>${store.pays().length?plural(store.pays().length,'recurring payment'):'Regular bills and subscriptions'}</span></span></button>${up.length?`<button class="mbtn" data-act="next">${icon('cal')}<span><b>Next up</b><span>${esc(up[0].p.name)}, ${inDays(up[0].t).toLowerCase()}</span></span></button>`:''}<button class="mbtn" data-act="accounts">${icon('card')}<span><b>Accounts</b><span>${store.accts().length?plural(store.accts().length,'account')+(owing()>0?`. ${money(owing())} owing`:''):'Where the money comes from'}</span></span></button><button class="mbtn" data-act="import">${icon('pdf')}<span><b>Import</b><span>Transactions from your bank</span></span></button></div>`;
  if(!store.pays().length&&!book().length&&!goals().length)return head+`<div class="card empty"><b>This little piggy is empty</b>Add your rent, power, phone or subscriptions and SNOUT works out what they cost you each week, 2 weeks, month and year. Or import a CSV from your bank and it finds them for you.</div>${menu}`;
  const R=homeRange(),RL=inRange(R),old=book().at(-1),J=S.proj&&old?project():null;
  return head+perSeg()+(old?`<div style="height:8px"></div>${seg('proj',[['','Actual'],['1','Projected']],J?'1':'')}`:'')+`${J?`<div class="f" style="margin:12px 0"><span class="lbl">Based on the last</span>${Object.keys(HIST).filter(n=>!J.C.includes(n)).reduce((h,n)=>h.replace(`id="hist-${n}"`,`id="hist-${n}" class="dim"`),seg('hist',Object.entries(HIST),J.n))}</div>`:old?`<div class="mon hmon"><button class="back" id="hprev" data-act="hper" data-k="-1" aria-label="Earlier" ${old.day>=R[0]?'disabled':''}>${icon('back')}</button><b>${esc(rangeName(R))}</b><button class="back" id="hnext" data-act="hper" data-k="1" aria-label="Later" ${S.hp>=0?'disabled':''}>${icon('fwd')}</button></div>`:'<div style="height:12px"></div>'}${J?(J.ready?spentBox(J.R,J.L,J):projStop(J)):old?spentBox(R,RL):asideBox(cnt,sum)}${menu}`;
@@ -870,15 +881,18 @@ function vPay(){
  ${d.id?`<div class="end">${S.confirm?`<p class="hint">Delete ${esc(d.name)||'this payment'} for good?</p><div class="two"><button class="btn" data-act="noconfirm">Keep</button><button class="btn dng" data-act="delpay">Delete</button></div>`:`<button class="btn" data-act="movepay">It's a transfer</button><button class="btn" data-act="pause">${d.paused?'Resume payment':'Pause payment'}</button><button class="btn dngo" data-act="confirm">Delete payment</button>`}</div>`:''}
  ${dock('Save payment','savepay')}`;
 }
+const balOf=a=>Number.isFinite(a.bal)?a.bal:null;
+const owing=()=>store.accts().filter(a=>isLoan(a)&&balOf(a)!=null).reduce((s,a)=>s+a.bal,0);
 function vAccounts(){
- const A=store.accts(),L=live(),P=PER[S.per];
- return bar('Accounts')+(A.length?perSeg()+`<div class="card list" style="margin-top:12px">${A.map(a=>{const m=L.filter(p=>p.acct===a.id);return `<button class="row" data-act="editacct" data-k="${esc(a.id)}"><span class="t"><b class="n">${dot(a)}${esc(a.name)}</b><small>${plural(m.length,'payment')}</small></span><span class="r"><span class="v">${money(total(m))}</span><small>each ${P.each}</small></span></button>`;}).join('')}</div><p class="hint">This is what each account needs so its payments are covered.</p>`:'<div class="empty"><b>No accounts yet</b>Add the bank accounts or cards your payments come from.</div>')+dock('+ Add account','newacct');
+ const A=store.accts(),L=live(),P=PER[S.per],N={};book().forEach(t=>N[t.acct]=(N[t.acct]||0)+1);const B=A.filter(a=>!isLoan(a)),H=A.filter(isLoan),tn=a=>N[a.id]?plural(N[a.id],'transaction'):'No transactions yet',kn=H.filter(a=>balOf(a)!=null);
+ return bar('Accounts')+(A.length?`${B.length?perSeg()+`<div class="card list" style="margin-top:12px">${B.map(a=>{const m=L.filter(p=>p.acct===a.id);return `<button class="row" data-act="editacct" data-k="${esc(a.id)}"><span class="t"><b class="n">${dot(a)}${esc(a.name)}</b><small>${tn(a)}</small>${m.length?`<small>${plural(m.length,'regular payment')}</small>`:''}</span>${m.length?`<span class="r"><span class="v">${money(total(m))}</span><small>each ${P.each}</small></span>`:''}</button>`;}).join('')}</div><p class="hint">Amounts are what each account needs for its regular payments.</p>`:''}
+ ${H.length?`<div class="sec"><h2>Loans</h2></div><div class="card list">${H.map(a=>{const b=balOf(a);return `<button class="row" data-act="editacct" data-k="${esc(a.id)}"><span class="t"><b class="n">${dot(a)}${esc(a.name)}</b><small>${b!=null&&a.balAt?'Updated '+unDate(parse(a.balAt),1):tn(a)}</small></span><span class="r">${b!=null?`<span class="v">${money(b)}</span><small>owing</small>`:'<small>Add balance</small>'}</span></button>`;}).join('')}${kn.length>1?`<div class="row"><span class="t"><b class="n">Total owing</b></span><span class="v"><b>${money(owing())}</b></span></div>`:''}</div><p class="hint">Payments into a loan count as spending once, from the account they leave.</p>`:''}`:'<div class="empty"><b>No accounts yet</b>Add the bank accounts or cards your payments come from.</div>')+dock('+ Add account','newacct');
 }
 function vAcct(){
  const d=S.draft,n=store.pays().filter(p=>p.acct===d.id).length,tn=book().filter(t=>t.acct===d.id).length;
  return bar(d.id?'Edit account':'Add account')+`<form id="form" novalidate><label class="f"><span class="lbl">Account name</span><input class="t-in" id="name" data-f="name" maxlength="40" placeholder="e.g. Bills account" autocomplete="off" value="${esc(d.name)}"></label>
  <div class="f"><span class="lbl">Colour</span><div class="chips" style="margin:4px 0;gap:12px">${['Green','Blue','Pink','Red','Purple','Grey'].map((c,i)=>`<button type="button" class="sw" id="color-${i}" data-act="color" data-k="${i}" aria-label="${c}" aria-pressed="${+d.color===i}" style="background:var(--c${i})"></button>`).join('')}</div></div>
- ${/credit ?card/i.test(d.name)?'':`<div class="f"><span class="lbl">What kind?</span>${seg('kind',[['0','Bank account'],['1','Credit card']],isCard(d)?'1':'0')}</div>`}
+ ${/credit ?card/i.test(d.name)&&!isLoan(d)?'':`<div class="f"><span class="lbl">What kind?</span>${seg('kind',[['0','Bank account'],['1','Credit card'],['2','Loan']],isLoan(d)?'2':isCard(d)?'1':'0')}</div>`}${isLoan(d)?`<label class="f"><span class="lbl">Balance owing</span><input class="t-in" id="bal" data-f="balt" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${esc(d.balt??(balOf(d)!=null?String(d.bal):''))}"></label><p class="hint">${d.feed?'Your live feed updates this when the bank shares it.':'Type it in from your bank app.'}</p>`:''}
  ${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}</form>
  ${d.id&&tn&&S.confirm!==true?`<div class="end">${S.confirm==='tx'?`<p class="hint">Remove all ${plural(tn,'transaction')} imported for this account? You can import the file again later.</p><div class="two"><button class="btn" data-act="noconfirm">Keep</button><button class="btn dng" data-act="deltx">Remove</button></div>`:`<button class="btn" data-act="asktx">Remove ${plural(tn,'imported transaction')}</button>`}</div>`:''}
  ${d.id&&S.confirm!=='tx'?`<div class="end">${S.confirm?`<p class="hint">Delete this account?${n?` ${plural(n,'payment')} will stay in SNOUT under “No account”.`:''}${tn?` So will ${plural(tn,'imported transaction')}, unless you remove those first.`:''}</p><div class="two"><button class="btn" data-act="noconfirm">Keep</button><button class="btn dng" data-act="delacct">Delete</button></div>`:'<button class="btn dngo" data-act="confirm">Delete account</button>'}</div>`:''}${dock('Save account','saveacct')}`;
@@ -914,7 +928,7 @@ function clean(I){
  const out=Object.create(null),str=(v,n=80)=>typeof v==='string'?v.slice(0,n):'',how=v=>Object.hasOwn(HOW,v)?v:'',day=d=>!isNaN(parse(d));
  for(const x of Object.values(I)){
   const id=str(x?.id,120);if(!/^[\w-]+$/.test(id)||id==='__proto__')continue;
-  if(x.kind==='acct'&&str(x.name))out[id]={id,kind:'acct',name:str(x.name,40),color:(+x.color||0)%6,...(typeof x.card==='boolean'&&{card:x.card}),...(str(x.feed)&&day(x.feedFrom)&&{feed:str(x.feed),feedFrom:x.feedFrom,...(day(x.feedTo)&&{feedTo:x.feedTo})}),...(Array.isArray(x.refs)&&{refs:x.refs.filter(v=>/^\d{4,5}$/.test(v)).slice(0,20)})};
+  if(x.kind==='acct'&&str(x.name))out[id]={id,kind:'acct',name:str(x.name,40),color:(+x.color||0)%6,...(typeof x.card==='boolean'&&{card:x.card}),...(typeof x.loan==='boolean'&&{loan:x.loan}),...(Number.isFinite(x.bal)&&{bal:x.bal,...(day(x.balAt)&&{balAt:x.balAt})}),...(str(x.feed)&&day(x.feedFrom)&&{feed:str(x.feed),feedFrom:x.feedFrom,...(day(x.feedTo)&&{feedTo:x.feedTo})}),...(Array.isArray(x.refs)&&{refs:x.refs.filter(v=>/^\d{4,5}$/.test(v)).slice(0,20)})};
   else if(x.kind==='pay'&&str(x.name)&&+x.amount>0&&Object.hasOwn(FREQ,x.freq)&&day(x.date))out[id]={id,kind:'pay',name:str(x.name,60),amount:+x.amount,freq:x.freq,date:x.date,acct:str(x.acct),paused:!!x.paused,how:how(x.how),cat:str(x.cat),key:str(x.key),fix:!!x.fix,...(x.ok&&{ok:1})};
   else if(x.kind==='tx'&&Array.isArray(x.tx))out[id]={id,kind:'tx',acct:str(x.acct),ym:str(x.ym,7),tx:x.tx.filter(t=>t&&day(t.d)&&Number.isFinite(t.a)&&str(t.n)&&str(t.i)).map(t=>{const o={i:str(t.i),d:t.d,a:t.a,n:str(t.n),h:how(t.h)};if(str(t.y))o.y=str(t.y);if(str(t.c))o.c=str(t.c);if(t.c&&t.p)o.p=1;if(how(t.o))o.o=t.o;if(t.r)o.r=1;if(t.one)o.one=1;if(str(t.to))o.to=str(t.to);if(str(t.f))o.f=str(t.f);if(t.s==='ig'||t.s==='of')o.s=t.s;return o;})};
   else if(x.kind==='cfg'&&id==='cfg')out.cfg={id,kind:'cfg',cats:(Array.isArray(x.cats)?x.cats:[]).filter(c=>str(c?.k)&&str(c.n)).map(c=>({k:str(c.k),n:str(c.n,30)})),rules:(Array.isArray(x.rules)?x.rules:[]).filter(q=>str(q?.k)).map(q=>({k:str(q.k),...(str(q.c)&&{c:str(q.c)}),...(how(q.h)&&{h:q.h}),...(['in','x'].includes(q.i)&&{i:q.i}),...(q.ia&&typeof q.ia==='object'&&{ia:Object.fromEntries(Object.entries(q.ia).filter(([a,b])=>/^[\w-]+$/.test(a)&&(b==='in'||b==='x')))})})),...(x.names&&typeof x.names==='object'&&{names:Object.fromEntries(Object.entries(x.names).filter(([k,v])=>k.length<=80&&str(v)).map(([k,v])=>[k,str(v,60)]))}),okdup:(Array.isArray(x.okdup)?x.okdup:[]).filter(v=>str(v)),fav:(Array.isArray(x.fav)?x.fav:[]).filter(v=>str(v)),csort:x.csort==='az'?'az':'n',...(CUT[x.cut?.p]&&{cut:{p:x.cut.p,...(day(x.cut.d)&&{d:x.cut.d})}}),prof:PROF[x.prof]?x.prof:'std',...('inc' in x&&{inc:+x.inc?.a>0&&Object.hasOwn(PER,x.inc.p)?{a:+x.inc.a,p:x.inc.p}:null}),psets:Object.fromEntries(Object.keys(PROF).filter(k=>PROF[k].B&&x.psets?.[k]).map(k=>{const q=x.psets[k],mp=o=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([a,b])=>str(a)&&PROF[k].B.some(z=>z[0]===b)));return [k,{m:mp(q.m),a:mp(q.a),...(+q.inc?.a>0&&Object.hasOwn(PER,q.inc.p)&&{inc:{a:+q.inc.a,p:q.inc.p}})}];})),goals:(Array.isArray(x.goals)?x.goals:[]).filter(g=>str(g?.k)&&+g.a>0&&Object.hasOwn(PER,g.p)).map(g=>({k:str(g.k),a:+g.a,p:g.p})),links:(Array.isArray(x.links)?x.links:[]).filter(l=>str(l?.k)&&str(l.f)&&str(l.to)).map(l=>({k:str(l.k),f:str(l.f),a:+l.a||0,to:str(l.to),...(l.in&&{in:1})})),no:(Array.isArray(x.no)?x.no:[]).filter(v=>typeof v==='string')};
@@ -990,6 +1004,8 @@ async function feedSync(all){
    const names=cfg().names||{};add.forEach(o=>{const k=payee(o.n);if(Object.hasOwn(names,k)&&payee(names[k])!==k)o.n=names[k];});
    if(!await addTx(a.id,add)||!await store.put({...store.items[a.id],feedTo:iso(today())}))throw no;
    added+=add.length;
+   /* What's still owing, if the bank shares it. Never holds up the payments. */
+   if(isLoan(a))try{const b=(await relay('/balance?acct='+encodeURIComponent(a.feed))).balance;if(Number.isFinite(b)&&acct(a.id)&&!await store.put({...store.items[a.id],bal:Math.round(Math.abs(b)*100)/100,balAt:iso(today())}))throw no;}catch(e){if(e===no)throw e;}
    /* A note of what arrived, so the screen can say why nothing was added */
    if(all||!got1[a.id]||add.length)got1[a.id]={n:items.length,x:raw.filter(o=>!o).length,add:add.length,a:got[0]?.d||'',b:got.at(-1)?.d||''};
   }
@@ -1045,10 +1061,10 @@ const FEEDS={
   for(const x of fed())if(!want.some(a=>F.pick[a.id]===x.id&&a.id===x.feed)){const {feed:_,feedFrom:__,feedTo:___,...k}=x;if(!await store.put(k))throw no;}
   const back=iso(addMonths(today(),-F.back));
   for(const a of want){
-   let x=acct(F.pick[a.id]);if(!x){let nm=String(a.name||'Account').slice(0,36),i=2;const base=nm;while(sameName(nm))nm=`${base} ${i++}`;x={...newAcct(nm),card:feedCard(a)};}
+   let x=acct(F.pick[a.id]);if(!x){let nm=String(a.name||'Account').slice(0,36),i=2;const base=nm;while(sameName(nm))nm=`${base} ${i++}`;x={...newAcct(nm),card:feedCard(a),...(a.type==='LOAN'&&{loan:true})};}
    if(x.feed){if(x.feed!==a.id&&!await store.put({...x,feed:a.id}))throw no;continue;}
    const last=book().find(t=>t.acct===x.id)?.day;
-   if(!await store.put({...x,card:x.card??feedCard(a),feed:a.id,feedFrom:last?iso(Math.min(last-4*DAY,parse(back))):back}))throw no;F.pick[a.id]=x.id;
+   if(!await store.put({...x,card:x.card??feedCard(a),...(a.type==='LOAN'&&x.loan==null&&{loan:true}),feed:a.id,feedFrom:last?iso(Math.min(last-4*DAY,parse(back))):back}))throw no;F.pick[a.id]=x.id;
   }
   const was=matched(),n=await feedSync(),m=matched()-was;F.acc=null;toast(`${n?plural(n,'transaction')+' added':'Connected. Nothing new to add'}${m>0?`, ${plural(m,'transfer')} matched`:''}`);});},
  frefresh(){feedTry(async()=>{const n=await feedSync(true);toast(n?plural(n,'new transaction'):'Nothing new yet');});},
@@ -1117,8 +1133,10 @@ async function saveAcct(){
  const d=S.draft,name=d.name.trim();
  if(!name)return fail('Give the account a name.');
  if(sameName(name,d.id))return fail('You already have an account with that name.');
+ const loan=isLoan({...d,name}),x={...store.items[d.id],id:d.id||'a'+uid(),kind:'acct',name,color:+d.color,card:isCard({...d,name}),loan};
+ if(loan&&d.balt!=null){const v=d.balt.trim(),b=Math.abs(numOf(v));if(v&&!Number.isFinite(b))return fail('Enter the balance as a number, or leave it blank.');if(v){x.bal=b;x.balAt=iso(today());}else{delete x.bal;delete x.balAt;}}
  S.busy=true;S.err='';render();
- if(!await store.put({...store.items[d.id],id:d.id||'a'+uid(),kind:'acct',name,color:+d.color,card:isCard({...d,name})}))return fail(FULL);
+ if(!await store.put(x))return fail(FULL);
  S.busy=false;back();toast('Account saved');
 }
 async function remove(msg){S.busy=true;render();if(!await store.del(S.draft.id))return fail('Could not delete. This device may be out of space.');S.busy=false;back();toast(msg);}
@@ -1142,7 +1160,7 @@ const ACT={...FEEDS,
  async delcat(k){if(S.confirm!==k){S.confirm=k;return render();}S.confirm=false;if(!await saveCfg({cats:cfg().cats.filter(c=>c.k!==k)}))toast('Could not delete. Try again.');render();},
  dup(k){sheet({dup:k});},dupgo:dropCopies,async dupok(k){S.sheet=null;if(!await saveCfg({okdup:[...(cfg().okdup||[]),k]}))toast('Could not save. Try again.');render();},both(k){const f=S.imp.q[k];f.both=!f.both;render();},
  movepay:payMove,moveto:answer,movenew:moveNew,shut,fopen(k){const f=S.imp.q[k];f.open=!f.open;render();},
- csvcard(k){const [i,v]=k.split('|');S.imp.q[i].card=v==='1';render();},csvsave:csvSave,async cut(k){if(!await saveCfg({cut:{...cfg().cut,p:k}}))toast('Could not save. Try again.');render();},kind(k){S.draft.card=k==='1';render();},
+ csvcard(k){const [i,v]=k.split('|');S.imp.q[i].card=v==='1';render();},csvsave:csvSave,async cut(k){if(!await saveCfg({cut:{...cfg().cut,p:k}}))toast('Could not save. Try again.');render();},kind(k){S.draft.card=k==='1';S.draft.loan=k==='2';render();},
  asktx(){S.confirm='tx';render();},async deltx(){S.busy=true;for(const d of Object.values(store.items).filter(d=>d.kind==='tx'&&d.acct===S.draft.id))if(!await store.del(d.id))return fail('Could not remove them all. Try again.');S.busy=false;S.confirm=false;render();toast('Transactions removed');},
  oink(){const l=document.getElementById('logo');l.classList.remove('oink');void l.offsetWidth;l.classList.add('oink');toast('Oink!');},
  back,import(){S.imp={stage:'pick'};go('import');},impcancel(){S.imp={stage:'pick'};S.err='';render();scrollTo(0,0);},

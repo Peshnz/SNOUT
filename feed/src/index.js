@@ -1,6 +1,6 @@
 /* SNOUT feed: a small private relay between SNOUT and Lunch Flow.
-   It holds the Lunch Flow key so it never reaches the browser. It can only read accounts and
-   transactions. It stores nothing and logs nothing. */
+   It holds the Lunch Flow key so it never reaches the browser. It can only read accounts, balances
+   and transactions. It stores nothing and logs nothing. */
 const API = 'https://lunchflow.app/api/v1';
 
 const same = async (a, b) => {
@@ -37,6 +37,7 @@ export default {
     let path;
     if (route === 'GET /accounts') path = '/accounts?include_raw=true';
     else if (route === 'GET /transactions' && /^[\w-]+$/.test(acct) && /^\d{4}-\d\d-\d\d$/.test(from)) path = `/accounts/${acct}/transactions?include_raw=true&from=${from}`;
+    else if (route === 'GET /balance' && /^[\w-]+$/.test(acct)) path = `/accounts/${acct}/balance`;
     else return reply({ error: 'path' }, 404);
 
     try {
@@ -48,6 +49,7 @@ export default {
       const j = await r.json();
       /* Pass on only what SNOUT uses */
       if (route === 'GET /accounts') return reply({ items: (j.accounts || []).map(a => ({ id: String(a.id), name: a.name, bank: a.institution_name, type: bank(a, 'type'), status: a.status })) });
+      if (route === 'GET /balance') return reply({ balance: j.balance?.amount ?? null });
       return reply({ items: (j.transactions || []).filter(t => !t.isPending).map(t => ({ id: t.id, date: when(t), amount: t.amount, currency: t.currency, type: bank(t, 'type'), text: t.description, who: t.merchant })) });
     } catch (e) { return reply({ error: 'feed' }, 502); }
   }

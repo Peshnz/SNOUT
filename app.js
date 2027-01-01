@@ -2,7 +2,7 @@
 'use strict';
 /* ---------- Setup ---------- */
 const $app=document.getElementById('app'),$layer=document.getElementById('layer');
-const VER=32,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
+const VER=33,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
 /* How often a payment repeats: d = every n days, m = every n months, y = times a year */
 const FREQ={w1:{n:'Weekly',d:7,y:52},w2:{n:'2 weekly',d:14,y:26},w4:{n:'4 weekly',d:28,y:13},m1:{n:'Monthly',m:1,y:12},m2:{n:'2 monthly',m:2,y:6},m3:{n:'3 monthly',m:3,y:4},m6:{n:'6 monthly',m:6,y:2},y1:{n:'Yearly',m:12,y:1}};
 /* Views the summary can switch between */
@@ -183,8 +183,10 @@ function book(){
   if(t.card||own.has(norm(t.n))||OWN.test(say(t)))return 'x';
   return from.has(t.acct+'|'+t.key)?'':MOVEY.test(say(t))?'':'in';   /* could be either, so ask once */
  };
+ const TG=new Map((cfg().tags||[]).map(q=>[q.k+'|'+q.a,q.g]));
  movedP=new Map();
  for(const t of L){
+  t.tags=t.g||TG.get(t.key+'|'+t.a)||TG.get(t.key+'|'+(t.a>0?'out':'in'))||[];
   if(!t.other)t.other=t.link||'';
   t.cat=t.loan?'ln':t.loanTo?pick(t.c!=='x'&&t.c,t.rule?.c!=='x'&&t.rule?.c,t.reg?.cat,isHome(loans.get(t.loanTo))?'hou':'loa'):t.a>0?pick(t.c,(t.link||t.pair)&&'x',t.rule?.c,OWN.test(say(t))&&'x',t.reg?.cat,guessCat(t.n)):inCat(t);
   if(t.cat!=='x')t.other='';
@@ -317,7 +319,7 @@ function dropCopies(id){
  const d=doubled().find(x=>x.id===id);if(!d)return;
  const gone=new Set(d.C.map(([t])=>t.i)),keep=new Map(d.C.map(([t,e])=>[e.i,t]));S.sheet=null;
  edit(`${plural(gone.size,'double-up')} removed`,()=>{
-  patchTx(new Set(keep.keys()),t=>{const o=keep.get(t.i);if(!t.c&&!t.s)for(const k of ['c','to','s','p','one'])if(o[k]&&t[k]==null)t[k]=o[k];return t;});
+  patchTx(new Set(keep.keys()),t=>{const o=keep.get(t.i);if(!t.c&&!t.s)for(const k of ['c','to','s','p','one','g'])if(o[k]&&t[k]==null)t[k]=o[k];return t;});
   for(const x of Object.values(store.items))if(x.kind==='tx'&&x.tx.some(t=>gone.has(t.i))){const tx=x.tx.filter(t=>!gone.has(t.i));if(tx.length)store.items[x.id]={...x,tx};else delete store.items[x.id];}store.rev++;
  });
 }
@@ -459,7 +461,7 @@ function setKind({L,all,fix},k,v=''){
  const want=k==='x'?'x':k==='in'?'in':v,bad=new Set(book().filter(t=>ids.has(t.i)&&(t.base!==want||(k==='x'&&v&&t.other!==v))).map(t=>t.i));
  if(bad.size)patchTx(bad,t=>{t.c=want;if(k==='x'&&v)t.to=v;if(all)t.p=1;return t;});
 }
-function addPay(t,x,freq,cat){const id='p'+uid();store.items[id]={id,kind:'pay',name:x?.name||nice(t.n).slice(0,60),amount:x?+x.amount:t.a,freq,date:x?.date||t.d,acct:acct(t.acct)?t.acct:'',paused:false,how:t.how||(isCard(acct(t.acct))?'cc':''),cat:cat||'',key:t.key,fix:!!(x?x.fix:0),ok:1};store.rev++;}
+function addPay(t,x,freq,cat){const id='p'+uid();store.items[id]={id,kind:'pay',name:(x?.fix&&t.tags?.length===1?t.tags[0]:'')||x?.name||nice(t.n).slice(0,60),amount:x?+x.amount:t.a,freq,date:x?.date||t.d,acct:acct(t.acct)?t.acct:'',paused:false,how:t.how||(isCard(acct(t.acct))?'cc':''),cat:cat||'',key:t.key,fix:!!(x?x.fix:0),ok:1};store.rev++;}
 
 /* The groups being shown right now, so a tap knows what it's about */
 let CARDS={};
@@ -476,7 +478,7 @@ function txCard(id,g,head){
  :out?`<div class="duo">${catB}${k==='of'?'':`<select class="t-in" id="rg-${e}" data-reg="${e}" aria-label="Is it regular?">${g.x?`<option value="keep" selected>Looks ${FREQ[g.x.freq].n.toLowerCase()}</option>`:''}<option value="no" ${!g.x&&!reg?'selected':''}>Not regular</option>${reg&&store.items[reg]?`<option value="keep" selected>${FREQ[store.items[reg].freq].n}</option>`:''}<optgroup label="Regular, paid">${Object.entries(FREQ).map(([f,q])=>`<option value="${f}">${q.n}</option>`).join('')}</optgroup>${store.pays().length?`<optgroup label="Same as">${store.pays().sort((a,b)=>a.name.localeCompare(b.name)).map(p=>`<option value="p:${esc(p.id)}">${esc(p.name)}</option>`).join('')}</optgroup>`:''}</select>`}</div>`
  :ref?`<div class="one">${catB}<button class="lnk" data-act="gin" data-k="${e}">It's not a refund</button></div>`
  :`<button class="lnk" data-act="gref" data-k="${e}">It's a refund</button>`}
- ${k==='of'?`<p class="hint">Counts in ${out?'spending':'income'}, but not in your averages.</p>`:''}${g.x?`${g.x.flags.map(f=>`<p class="hint one">${esc(f)}</p>`).join('')}${cat&&k==='pay'?`<button class="btn sm one" data-act="gok" data-k="${e}">Looks right</button>`:''}`:''}`;
+ ${tagRow(id,g)} ${k==='of'?`<p class="hint">Counts in ${out?'spending':'income'}, but not in your averages.</p>`:''}${g.x?`${g.x.flags.map(f=>`<p class="hint one">${esc(f)}</p>`).join('')}${cat&&k==='pay'?`<button class="btn sm one" data-act="gok" data-k="${e}">Looks right</button>`:''}`:''}`;
 }
 /* Opening any transaction, from anywhere */
 const sheetTx=()=>{const o=S.sheet,t=book().find(x=>x.i===o.tx);if(!t)return null;const all=scopeAll(t);return {t,n:all.length,g:{L:o.all?[t,...all.filter(x=>x!==t)]:[t],all:!!o.all,fix:0}};};
@@ -485,6 +487,39 @@ function drawTx(o){
  const y=$sheet.querySelector('.sheet')?.scrollTop||0,f=document.activeElement?.id;
  $sheet.innerHTML=`<div class="shade" data-act="shut"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Transaction">${(t.loan?(_,__,h)=>h+`<p class="hint">This is on the loan itself, so it isn't counted. The payment from your bank account is what counts as spending.</p>`:txCard)('tx',g,`<div class="txh"><b class="n">${esc(nice(t.n))}</b><b class="amtx ${t.a<0?'plus':''}">${t.a<0?'+':''}${money(Math.abs(t.a))}</b><p class="hint">${esc(fmtD(t.day,{weekday:'short',day:'numeric',month:'short',year:'numeric'}))}<br>${dot(acct(t.acct))}${esc(acct(t.acct)?.name||'No account')}${t.loanTo?`<br>Loan payment to ${esc(acct(t.loanTo)?.name||'your loan')}, counted once`:''}</p></div>${n>1&&!t.loan?`<div class="f"><span class="lbl">Change</span>${seg('scope',[['0','Just this one'],['1',`All ${n} from here`]],o.all?'1':'0')}</div>`:''}`)}<button class="btn pri" style="margin-top:16px" data-act="shut">Done</button></div>`;
  $sheet.querySelector('.sheet').scrollTop=y;if(f)document.getElementById(f)?.focus({preventScroll:true});
+}
+/* ---------- Tags: your own labels, such as which insurance a payment is for ---------- */
+const allTags=()=>{const N=new Map();book().forEach(t=>t.tags.forEach(g=>N.set(g,(N.get(g)||0)+1)));return [...N].sort((a,b)=>a[0].localeCompare(b[0]));};
+const tagRow=(id,g)=>{const T=same(g.L,t=>t.tags.join('\n'));return `<div class="tagr">${T==null?'<span class="hint">Different tags</span>':T?T.split('\n').map(x=>`<span class="tag">${esc(x)}</span>`).join(''):''}<button type="button" class="lnk" id="tg-${esc(id)}" data-act="gtag" data-k="${esc(id)}">${T===''?'+ Add a tag':'Edit tags'}</button></div>`;};
+function askTags(g){
+ const t=g.L[0],T=same(g.L,t=>t.tags.join('\n')),amt=g.all?(g.fix||0):Math.abs(t.a),twins=g.all?[]:book().filter(x=>x.key===t.key&&x.a===t.a&&x.i!==t.i);
+ sheet({tags:1,g,sel:new Set(T?T.split('\n'):[]),amt,twins:twins.length,keep:true,ret:S.sheet});
+}
+function drawTags(o){
+ const t=o.g.L[0],typed=document.getElementById('tgnew')?.value||'',f=document.activeElement?.id,A=[...new Set([...allTags().map(x=>x[0]),...o.sel])],w=t.a>0?'payments':'deposits';
+ $sheet.innerHTML=`<div class="shade" data-act="shut"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Tags"><div class="sec" style="margin:0 0 6px"><h2>Tags</h2><button class="lnk" data-act="shut">Cancel</button></div><p class="hint" style="margin-bottom:10px;overflow-wrap:anywhere">${esc(nice(t.n))}${o.g.all?`, ${esc(what(o.g))}`:`, ${money(Math.abs(t.a))}`}</p>
+ ${A.length?`<div class="chips" role="group" aria-label="Tags">${A.map((x,i)=>`<button type="button" class="chip" id="tgc-${i}" data-act="tagpick" data-k="${esc(x)}" aria-pressed="${o.sel.has(x)}">${esc(x)}</button>`).join('')}</div>`:''}
+ <div class="ncb"><input class="t-in" id="tgnew" maxlength="30" placeholder="New tag, like Contents insurance" aria-label="New tag" autocomplete="off" value="${esc(typed)}"><button class="btn" data-act="tagadd">Add</button></div>
+ ${o.g.all?`<p class="hint">New ${w} from here will get the same tags.</p>`:`<label class="row"><span class="ck"><input type="checkbox" id="tgkeep" ${o.keep?'checked':''}></span><span class="t"><span>Every ${money(o.amt)} ${w.slice(0,-1)} from here</span><small>${o.twins?`${plural(o.twins,'other')} now, and any new ones`:'Any new ones get the same tags'}</small></span></label>`}
+ <button class="btn pri" style="margin-top:14px" data-act="tagsave">Save tags</button></div>`;
+ if(f)document.getElementById(f)?.focus({preventScroll:true});
+}
+/* Use the spelling already there, so "contents" and "Contents" don't become two tags */
+function tagAdd(){
+ const i=document.getElementById('tgnew'),v=i.value.replace(/\s+/g,' ').trim(),o=S.sheet;if(!v){i.focus();return false;}
+ if(o.sel.size>=6){toast('Six tags is the most for one payment.');return false;}
+ const x=[...allTags().map(t=>t[0]),...o.sel].find(t=>t.toLowerCase()===v.toLowerCase())||v;o.sel.add(x);o.keep=document.getElementById('tgkeep')?.checked??true;i.value='';render();return true;
+}
+function tagSave(){
+ const o=S.sheet;if(document.getElementById('tgnew').value.trim()&&!tagAdd())return;
+ const g=o.g,t0=g.L[0],G=[...o.sel],key=t0.key,out=t0.a>0,wide=g.all&&!g.fix,keep=g.all||document.getElementById('tgkeep').checked,a=wide?(out?'out':'in'):g.fix||t0.a;
+ S.sheet=o.ret||null;
+ edit(G.length?`Tagged ${G.join(', ')}`:'Tags removed',()=>{
+  if(!keep)return patchTx(new Set(g.L.map(t=>t.i)),t=>({...t,g:G}));
+  const old=cfg().tags||[],R=old.filter(q=>!(q.k===key&&(q.a===a||(wide&&(typeof q.a==='string'?q.a===a:q.a>0===out))))),base=R.some(q=>q.k===key&&q.a===(out?'out':'in'));
+  patchCfg({tags:G.length||base?[...R,{k:key,a,g:G}]:R});
+  patchTx(new Set(book().filter(t=>t.key===key&&(wide?t.a>0===out:t.a===a)).map(t=>t.i)),t=>{delete t.g;return t;});
+ });
 }
 /* A choice has been made on a card */
 function choose(g,k){
@@ -535,7 +570,7 @@ function setReg(g,v){
 
 /* ---------- Lists of transactions ---------- */
 const txRow=(t,plain)=>{const k=kindOf(t),l=k==='x'?moveName(t):k==='pay'||k==='ref'||k==='of'?(t.cat==='in'?'Income':catName(t.cat)||'Not sorted'):KIND[k];
- const i=`<span class="day"><b>${fmtD(t.day??parse(t.d),{day:'numeric'})}</b><span>${fmtD(t.day??parse(t.d),{month:'short'})}</span></span><span class="t"><b class="n">${esc(nice(t.n))}</b><small>${plain?(t.a<0?'Money in':'Payment'):`${t.wait?`<span class="flag">${esc(l)}</span>`:esc(l)}${k==='ref'?' · Refund':''}${k==='of'?' · One-off':''}${t.reg?' · Regular':''}${t.loanTo?' · Loan payment':''}</small><small>${dot(acct(t.acct))}${esc(acct(t.acct)?.name||'No account')}`}</small></span><span class="v ${t.a<0?'plus':''}">${t.a<0?'+':''}${money(Math.abs(t.a))}</span>`;
+ const i=`<span class="day"><b>${fmtD(t.day??parse(t.d),{day:'numeric'})}</b><span>${fmtD(t.day??parse(t.d),{month:'short'})}</span></span><span class="t"><b class="n">${esc(nice(t.n))}</b>${!plain&&t.tags?.length?`<span class="tags">${t.tags.map(x=>`<span class="tag">${esc(x)}</span>`).join('')}</span>`:''}<small>${plain?(t.a<0?'Money in':'Payment'):`${t.wait?`<span class="flag">${esc(l)}</span>`:esc(l)}${k==='ref'?' · Refund':''}${k==='of'?' · One-off':''}${t.reg?' · Regular':''}${t.loanTo?' · Loan payment':''}</small><small>${dot(acct(t.acct))}${esc(acct(t.acct)?.name||'No account')}`}</small></span><span class="v ${t.a<0?'plus':''}">${t.a<0?'+':''}${money(Math.abs(t.a))}</span>`;
  return plain?`<div class="row">${i}</div>`:`<button class="row ${k==='ig'?'off':''}" data-act="tx" data-k="${esc(t.i)}">${i}</button>`;};
 function groups(L){const G=new Map();L.forEach(t=>{const g=G.get(t.cat);g?(g.v+=t.a,g.c++):G.set(t.cat,{k:t.cat,n:catName(t.cat),v:t.a,c:1});});return [...G.values()].sort((a,b)=>b.v-a.v);}
 /* One time filter, used by Transactions and Unsorted */
@@ -549,13 +584,13 @@ function upBar(u){
 /* The time showing on the home screen, as a filter */
 const homeUp=()=>{const J=S.proj&&project(),[a,b]=J?.ready?J.R:homeRange();return S.per==='m'&&!J?.ready?{p:'1',ym:iso(a).slice(0,7),from:'',to:''}:{p:'c',ym:'',from:iso(a),to:iso(b)};};
 const SHOW={all:['Everything',()=>true],out:['Payments',t=>t.ct],in:['Income',t=>t.cat==='in'],reg:['Regular payments',t=>t.ct&&!!t.reg],x:['Transfers',t=>t.cat==='x'],of:['One-off',t=>t.s==='of'],ig:['Ignored',t=>t.cat==='ig'],un:['Unsorted',t=>t.wait]};
-const showFit=s=>s.startsWith('c:')?t=>t.ct&&t.cat===s.slice(2):(SHOW[s]||SHOW.all)[1];
+const showFit=s=>s.startsWith('t:')?t=>t.tags.includes(s.slice(2)):s.startsWith('c:')?t=>t.ct&&t.cat===s.slice(2):(SHOW[s]||SHOW.all)[1];
 function openTxs(o){S.tf={show:'all',acct:'',q:'',max:100,u:homeUp(),...o};go('txs');}
 function vTxs(){
  const f=S.tf;if(!book().length)return bar('Transactions')+`<div class="empty"><b>Nothing to sniff yet</b>Download your transactions as a CSV from your bank's website, then import them to see where all your money goes.</div><button class="btn pri" data-act="import">Import transactions</button>`;
- const q=f.q.trim().toLowerCase(),fit=f.fit||showFit(f.show),t0=inUp(f.u),L=book().filter(t=>t0(t)&&fit(t)&&(!f.acct||t.acct===f.acct)&&(!q||(t.n+' '+catName(t.cat)+' '+Math.abs(t.a).toFixed(2)).toLowerCase().includes(q))),C=catUse(),o=(v,n)=>`<option value="${esc(v)}" ${!f.fit&&f.show===v?'selected':''}>${esc(n)}</option>`;
- const T=['x','ig','un'].includes(f.show)&&!f.fit?'':f.show==='in'?money(incomeOf(L)):f.show==='all'&&!f.fit?`${money(sumA(L.filter(t=>t.ct)))} spent`:money(sumA(L));
- return bar('Transactions')+upBar(f.u)+`<div class="duo"><select class="t-in" id="tshow" data-tf="show" aria-label="Show">${f.fit?`<option value="" selected>${esc(f.name)}</option>`:''}${Object.entries(SHOW).map(([k,s])=>o(k,s[0])).join('')}<optgroup label="Category">${allCats().filter(([k])=>C[k]||f.show==='c:'+k).map(([k,n])=>o('c:'+k,n)).join('')}</optgroup></select><select class="t-in" id="tacct" data-tf="acct" aria-label="Account"><option value="">All accounts</option>${store.accts().map(a=>`<option value="${esc(a.id)}" ${f.acct===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select></div>
+ const q=f.q.trim().toLowerCase(),fit=f.fit||showFit(f.show),t0=inUp(f.u),L=book().filter(t=>t0(t)&&fit(t)&&(!f.acct||t.acct===f.acct)&&(!q||(t.n+' '+catName(t.cat)+' '+t.tags.join(' ')+' '+Math.abs(t.a).toFixed(2)).toLowerCase().includes(q))),C=catUse(),o=(v,n)=>`<option value="${esc(v)}" ${!f.fit&&f.show===v?'selected':''}>${esc(n)}</option>`;
+ const T=['x','ig','un'].includes(f.show)&&!f.fit?'':f.show==='in'?money(incomeOf(L)):(f.show==='all'||f.show.startsWith('t:'))&&!f.fit?`${money(sumA(L.filter(t=>t.ct)))} spent`:money(sumA(L));
+ return bar('Transactions')+upBar(f.u)+`<div class="duo"><select class="t-in" id="tshow" data-tf="show" aria-label="Show">${f.fit?`<option value="" selected>${esc(f.name)}</option>`:''}${Object.entries(SHOW).map(([k,s])=>o(k,s[0])).join('')}<optgroup label="Category">${allCats().filter(([k])=>C[k]||f.show==='c:'+k).map(([k,n])=>o('c:'+k,n)).join('')}</optgroup>${allTags().length?`<optgroup label="Tag">${allTags().map(([n])=>o('t:'+n,n)).join('')}</optgroup>`:''}</select><select class="t-in" id="tacct" data-tf="acct" aria-label="Account"><option value="">All accounts</option>${store.accts().map(a=>`<option value="${esc(a.id)}" ${f.acct===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select></div>
  <input class="t-in" style="margin-top:8px" id="q" placeholder="Search" autocomplete="off" value="${esc(f.q)}" aria-label="Search name, category or amount">
  <div class="card real" style="padding:14px;margin-top:12px"><span>${plural(L.length,'transaction')}</span><b>${T}</b></div>
  ${L.length?`<div class="card list">${L.slice(0,f.max).map(t=>txRow(t)).join('')}</div>${L.length>f.max?`<button class="btn" data-act="more">Show more</button>`:''}`:'<div class="empty">Nothing here.</div>'}`;
@@ -592,7 +627,7 @@ function shut(){S.sheet=S.sheet?.ret||null;render();}
 function answer(v){const o=S.sheet;if(!o?.done)return;S.sheet=o.ret||null;o.done(v);render();}
 function drawSheet(){
  const o=S.sheet;$app.inert=!!o;if(!o){$sheet.textContent='';return;}
- if(o.tx)return drawTx(o);if(o.dup)return drawDup(o);if(o.prof)return drawProf();if(o.pick)return drawCats(o);if(o.same)return drawSame(o);
+ if(o.tx)return drawTx(o);if(o.tags)return drawTags(o);if(o.dup)return drawDup(o);if(o.prof)return drawProf();if(o.pick)return drawCats(o);if(o.same)return drawSame(o);
  const typed=document.getElementById('mvnew')?.value||'';
  $sheet.innerHTML=`<div class="shade" data-act="shut"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Transfer ${o.in?'from':'to'}"><div class="sec" style="margin:0 0 6px"><h2>Transfer ${o.in?'from':'to'}</h2><button class="lnk" data-act="shut">Cancel</button></div><p class="hint" style="margin-bottom:6px;overflow-wrap:anywhere">${esc(o.name)}</p>${store.accts().filter(a=>!o.from.includes(a.id)).map(a=>`<button class="row" data-act="moveto" data-k="${esc(a.id)}"><span class="t"><b class="n">${dot(a)}${esc(a.name)}</b></span></button>`).join('')}<div class="ncb"><input class="t-in" id="mvnew" maxlength="40" placeholder="New account name" aria-label="New account name" autocomplete="off" value="${esc(typed)}"><button class="btn pri" data-act="movenew">Add</button></div><button class="lnk" data-act="moveto" data-k="">An account that isn't in SNOUT</button></div>`;
 }
@@ -937,8 +972,8 @@ function clean(I){
   const id=str(x?.id,120);if(!/^[\w-]+$/.test(id)||id==='__proto__')continue;
   if(x.kind==='acct'&&str(x.name))out[id]={id,kind:'acct',name:str(x.name,40),color:(+x.color||0)%6,...(typeof x.card==='boolean'&&{card:x.card}),...(typeof x.loan==='boolean'&&{loan:x.loan}),...(Number.isFinite(x.bal)&&{bal:x.bal,...(day(x.balAt)&&{balAt:x.balAt})}),...(str(x.feed)&&day(x.feedFrom)&&{feed:str(x.feed),feedFrom:x.feedFrom,...(day(x.feedTo)&&{feedTo:x.feedTo})}),...(Array.isArray(x.refs)&&{refs:x.refs.filter(v=>/^\d{4,5}$/.test(v)).slice(0,20)})};
   else if(x.kind==='pay'&&str(x.name)&&+x.amount>0&&Object.hasOwn(FREQ,x.freq)&&day(x.date))out[id]={id,kind:'pay',name:str(x.name,60),amount:+x.amount,freq:x.freq,date:x.date,acct:str(x.acct),paused:!!x.paused,how:how(x.how),cat:str(x.cat),key:str(x.key),fix:!!x.fix,...(x.ok&&{ok:1})};
-  else if(x.kind==='tx'&&Array.isArray(x.tx))out[id]={id,kind:'tx',acct:str(x.acct),ym:str(x.ym,7),tx:x.tx.filter(t=>t&&day(t.d)&&Number.isFinite(t.a)&&str(t.n)&&str(t.i)).map(t=>{const o={i:str(t.i),d:t.d,a:t.a,n:str(t.n),h:how(t.h)};if(str(t.y))o.y=str(t.y);if(str(t.c))o.c=str(t.c);if(t.c&&t.p)o.p=1;if(how(t.o))o.o=t.o;if(t.r)o.r=1;if(t.one)o.one=1;if(str(t.to))o.to=str(t.to);if(str(t.f))o.f=str(t.f);if(t.s==='ig'||t.s==='of')o.s=t.s;return o;})};
-  else if(x.kind==='cfg'&&id==='cfg')out.cfg={id,kind:'cfg',cats:(Array.isArray(x.cats)?x.cats:[]).filter(c=>str(c?.k)&&str(c.n)).map(c=>({k:str(c.k),n:str(c.n,30)})),rules:(Array.isArray(x.rules)?x.rules:[]).filter(q=>str(q?.k)).map(q=>({k:str(q.k),...(str(q.c)&&{c:str(q.c)}),...(how(q.h)&&{h:q.h}),...(['in','x'].includes(q.i)&&{i:q.i}),...(q.ia&&typeof q.ia==='object'&&{ia:Object.fromEntries(Object.entries(q.ia).filter(([a,b])=>/^[\w-]+$/.test(a)&&(b==='in'||b==='x')))})})),...(x.names&&typeof x.names==='object'&&{names:Object.fromEntries(Object.entries(x.names).filter(([k,v])=>k.length<=80&&str(v)).map(([k,v])=>[k,str(v,60)]))}),okdup:(Array.isArray(x.okdup)?x.okdup:[]).filter(v=>str(v)),fav:(Array.isArray(x.fav)?x.fav:[]).filter(v=>str(v)),csort:x.csort==='az'?'az':'n',...(CUT[x.cut?.p]&&{cut:{p:x.cut.p,...(day(x.cut.d)&&{d:x.cut.d})}}),prof:PROF[x.prof]?x.prof:'std',...('inc' in x&&{inc:+x.inc?.a>0&&Object.hasOwn(PER,x.inc.p)?{a:+x.inc.a,p:x.inc.p}:null}),psets:Object.fromEntries(Object.keys(PROF).filter(k=>PROF[k].B&&x.psets?.[k]).map(k=>{const q=x.psets[k],mp=o=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([a,b])=>str(a)&&PROF[k].B.some(z=>z[0]===b)));return [k,{...(q.v===2&&{v:2}),m:mp(q.m),a:mp(q.a),...(+q.inc?.a>0&&Object.hasOwn(PER,q.inc.p)&&{inc:{a:+q.inc.a,p:q.inc.p}})}];})),goals:(Array.isArray(x.goals)?x.goals:[]).filter(g=>str(g?.k)&&+g.a>0&&Object.hasOwn(PER,g.p)).map(g=>({k:str(g.k),a:+g.a,p:g.p})),links:(Array.isArray(x.links)?x.links:[]).filter(l=>str(l?.k)&&str(l.f)&&str(l.to)).map(l=>({k:str(l.k),f:str(l.f),a:+l.a||0,to:str(l.to),...(l.in&&{in:1})})),no:(Array.isArray(x.no)?x.no:[]).filter(v=>typeof v==='string')};
+  else if(x.kind==='tx'&&Array.isArray(x.tx))out[id]={id,kind:'tx',acct:str(x.acct),ym:str(x.ym,7),tx:x.tx.filter(t=>t&&day(t.d)&&Number.isFinite(t.a)&&str(t.n)&&str(t.i)).map(t=>{const o={i:str(t.i),d:t.d,a:t.a,n:str(t.n),h:how(t.h)};if(str(t.y))o.y=str(t.y);if(str(t.c))o.c=str(t.c);if(Array.isArray(t.g))o.g=t.g.filter(v=>str(v)).map(v=>str(v,30)).slice(0,6);if(t.c&&t.p)o.p=1;if(how(t.o))o.o=t.o;if(t.r)o.r=1;if(t.one)o.one=1;if(str(t.to))o.to=str(t.to);if(str(t.f))o.f=str(t.f);if(t.s==='ig'||t.s==='of')o.s=t.s;return o;})};
+  else if(x.kind==='cfg'&&id==='cfg')out.cfg={id,kind:'cfg',cats:(Array.isArray(x.cats)?x.cats:[]).filter(c=>str(c?.k)&&str(c.n)).map(c=>({k:str(c.k),n:str(c.n,30)})),rules:(Array.isArray(x.rules)?x.rules:[]).filter(q=>str(q?.k)).map(q=>({k:str(q.k),...(str(q.c)&&{c:str(q.c)}),...(how(q.h)&&{h:q.h}),...(['in','x'].includes(q.i)&&{i:q.i}),...(q.ia&&typeof q.ia==='object'&&{ia:Object.fromEntries(Object.entries(q.ia).filter(([a,b])=>/^[\w-]+$/.test(a)&&(b==='in'||b==='x')))})})),...(x.names&&typeof x.names==='object'&&{names:Object.fromEntries(Object.entries(x.names).filter(([k,v])=>k.length<=80&&str(v)).map(([k,v])=>[k,str(v,60)]))}),tags:(Array.isArray(x.tags)?x.tags:[]).filter(q=>str(q?.k)&&Array.isArray(q.g)&&(q.a==='in'||q.a==='out'||Number.isFinite(q.a))).map(q=>({k:str(q.k),a:q.a,g:q.g.filter(v=>str(v)).map(v=>str(v,30)).slice(0,6)})),okdup:(Array.isArray(x.okdup)?x.okdup:[]).filter(v=>str(v)),fav:(Array.isArray(x.fav)?x.fav:[]).filter(v=>str(v)),csort:x.csort==='az'?'az':'n',...(CUT[x.cut?.p]&&{cut:{p:x.cut.p,...(day(x.cut.d)&&{d:x.cut.d})}}),prof:PROF[x.prof]?x.prof:'std',...('inc' in x&&{inc:+x.inc?.a>0&&Object.hasOwn(PER,x.inc.p)?{a:+x.inc.a,p:x.inc.p}:null}),psets:Object.fromEntries(Object.keys(PROF).filter(k=>PROF[k].B&&x.psets?.[k]).map(k=>{const q=x.psets[k],mp=o=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([a,b])=>str(a)&&PROF[k].B.some(z=>z[0]===b)));return [k,{...(q.v===2&&{v:2}),m:mp(q.m),a:mp(q.a),...(+q.inc?.a>0&&Object.hasOwn(PER,q.inc.p)&&{inc:{a:+q.inc.a,p:q.inc.p}})}];})),goals:(Array.isArray(x.goals)?x.goals:[]).filter(g=>str(g?.k)&&+g.a>0&&Object.hasOwn(PER,g.p)).map(g=>({k:str(g.k),a:+g.a,p:g.p})),links:(Array.isArray(x.links)?x.links:[]).filter(l=>str(l?.k)&&str(l.f)&&str(l.to)).map(l=>({k:str(l.k),f:str(l.f),a:+l.a||0,to:str(l.to),...(l.in&&{in:1})})),no:(Array.isArray(x.no)?x.no:[]).filter(v=>typeof v==='string')};
  }
  return {...out};
 }
@@ -1153,7 +1188,7 @@ const ACT={...FEEDS,
  backup(){go('backup');},savebackup:saveBackup,norestore(){S.restore=null;render();},dorestore:doRestore,
  txs(){openTxs({});},income(){openTxs({show:'in'});},hcat(k){openTxs({show:'c:'+k});},
  bsub(k){openTxs({show:'',fit:subFit(k),name:k[0]==='@'?`Moved to ${acct(k.slice(1))?.name||'account'}`:catName(k)});},
- more(){S.tf.max+=100;render();},tx(k){sheet({tx:k,all:false,ret:S.sheet?.tx?null:S.sheet});},scope(k){S.sheet.all=k==='1';render();},
+ more(){S.tf.max+=100;render();},tx(k){sheet({tx:k,all:false,ret:S.sheet?.tx?null:S.sheet});},gtag(k){const g=gOf(k);if(g)askTags(g);},tagpick(k){const s=S.sheet.sel;S.sheet.keep=document.getElementById('tgkeep')?.checked??true;s.has(k)?s.delete(k):s.add(k);render();},tagadd:tagAdd,tagsave:tagSave,scope(k){S.sheet.all=k==='1';render();},
  tkind(k){const i=k.indexOf('|'),g=gOf(k.slice(i+1));if(g)choose(g,k.slice(0,i));},gcat(k){const g=gOf(k);if(g)askCat(g);},gacct(k){const g=gOf(k);if(g)askAcct(g);},
  gref(k){const g=gOf(k);if(g)askCat(g);},gin(k){const g=gOf(k);if(g)choose(g,'in');},
  gok(k){const g=gOf(k);if(g?.x)edit(`${nice(g.L[0].n)} added to Payments`,()=>addPay(g.L[0],g.x,g.x.freq,same(g.L,t=>t.base)||''));},
@@ -1209,7 +1244,7 @@ document.addEventListener('input',e=>{const t=e.target;
  if(t.id==='nc'){S.ncv=t.value;return;}
  const f=e.target.dataset?.f;if(f&&S.draft){S.draft[f]=e.target.value;if(f==='acct')render();}});
 document.addEventListener('change',e=>{if(e.target.id==='cutd')saveCfg({cut:{p:'d',d:e.target.value}}).then(render);else if(e.target.dataset?.up)render();else if(e.target.id==='csvs'&&e.target.files.length)openCsv([...e.target.files]);else if(e.target.id==='restore'&&e.target.files.length)readBackup(e.target.files[0]);});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.sheet)shut();else if(e.key==='Enter'&&e.target.id==='nc'){e.preventDefault();ACT.ncadd();}else if(e.key==='Enter'&&e.target.id==='mvnew'){e.preventDefault();moveNew();}else if(e.key==='Enter'&&e.target.id==='ncs'){e.preventDefault();catNew();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.sheet)shut();else if(e.key==='Enter'&&e.target.id==='nc'){e.preventDefault();ACT.ncadd();}else if(e.key==='Enter'&&e.target.id==='tgnew'){e.preventDefault();tagAdd();}else if(e.key==='Enter'&&e.target.id==='mvnew'){e.preventDefault();moveNew();}else if(e.key==='Enter'&&e.target.id==='ncs'){e.preventDefault();catNew();}});
 document.addEventListener('submit',e=>{e.preventDefault();if(!S.busy)S.view==='acct'?saveAcct():savePay();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoSync();if(!document.hidden&&!S.sheet&&!['pay','acct','import','cats','budget','buckets','feeds'].includes(S.view))render();});
 

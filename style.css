@@ -137,3 +137,4 @@ a.btn{text-decoration:none;color:inherit}.code{font:500 14px/1.5 var(--mono);bac
 :root{--warn:light-dark(#8a5300,#f2b84b)}
 .warn{border:1px solid var(--warn);border-radius:12px;padding:14px;margin:0 0 14px;background:color-mix(in srgb,var(--warn) 10%,var(--surface));text-align:left;font-size:15px}.warn>b{display:block;color:var(--warn);font-size:16px;margin-bottom:4px}.warn p{margin:0}.warn ul{margin:0;padding-left:18px}.warn li+li{margin-top:4px}.warn .two{margin-top:12px}.warn .two>:only-child{grid-column:1/-1}
 .seg button.dim:not([aria-pressed=true]){opacity:.55}
+.tag{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 9px;font-size:13px;line-height:1.5;background:var(--surface-2);overflow-wrap:anywhere}.tags,.tagr{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.tags{margin:3px 0}.tagr{margin-top:8px}.tagr .lnk{padding:8px 0}

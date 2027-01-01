@@ -2,7 +2,7 @@
 'use strict';
 /* ---------- Setup ---------- */
 const $app=document.getElementById('app'),$layer=document.getElementById('layer');
-const VER=33,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
+const VER=34,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
 /* How often a payment repeats: d = every n days, m = every n months, y = times a year */
 const FREQ={w1:{n:'Weekly',d:7,y:52},w2:{n:'2 weekly',d:14,y:26},w4:{n:'4 weekly',d:28,y:13},m1:{n:'Monthly',m:1,y:12},m2:{n:'2 monthly',m:2,y:6},m3:{n:'3 monthly',m:3,y:4},m6:{n:'6 monthly',m:6,y:2},y1:{n:'Yearly',m:12,y:1}};
 /* Views the summary can switch between */
@@ -37,7 +37,7 @@ const windowEnd=k=>{const p=PER[k],n=today();return p.d?n+p.d*DAY:addMonths(n,p.
 /* ---------- Storage: this device only, nothing is ever sent anywhere ---------- */
 const store={mode:'loading',items:{},rev:0,
  load(){try{const v=JSON.parse(localStorage.getItem(KEY)||'{}');this.items=v&&typeof v==='object'?v:{};}catch(e){this.items={};try{const v=localStorage.getItem(KEY);if(v)localStorage.setItem(KEY+'.damaged',v);}catch(x){}}this.rev++;},
- init(){this.load();this.mode='local';render();if(Object.keys(this.items).length)this.keepSafe();},
+ init(){this.load();const m=moveKeys(this.items);if(m!==this.items){const old=this.items;this.items=m;this.rev++;if(!this.local()){this.items=old;this.rev++;}}this.mode='local';render();if(Object.keys(this.items).length)this.keepSafe();},
  keepSafe(){navigator.storage?.persist?.().catch(()=>{});},   /* ask the browser not to clear it when space is short */
  async put(o){const old=this.items[o.id];this.items[o.id]=o;this.rev++;if(this.local()){if(!old)this.keepSafe();return true;}if(old)this.items[o.id]=old;else delete this.items[o.id];return false;},
  async del(id){delete this.items[id];this.rev++;return this.local();},
@@ -115,10 +115,27 @@ const catBtn=(act,k,v,none='Category')=>`<button type="button" class="t-in catb"
 /* A loan's own entries never count: the payments into it are the spending */
 const isLoan=a=>!!a&&(a.loan??/\b(home ?loans?|mortgage|loans?)\b/i.test(a.name)),isHome=a=>/home|house|mortgage/i.test(a?.name||'');
 const isCard=a=>!!a&&!a.loan&&(/credit ?card/i.test(a.name)||(a.card??/credit|visa|master ?card|amex/i.test(a.name)));
+/* Cards add where the shop is ("Provident Insurance Auckland Nzl"), and live feeds often don't. It's the same shop, so leave the place off. */
+const PLACE=/\s+(?:mt (?:eden|albert|roskill|wellington|maunganui)|mount maunganui|north shore|new lynn|new plymouth|palmerston n(?:orth|th)?|upper hutt|lower hutt|east tamaki|half moon bay|hobsonville|te puke|te awamutu|auckland(?: city)?|wellington|christchurch|hamilton|tauranga|dunedin|queenstown|rotorua|napier|hastings|nelson|whangarei|invercargill|whanganui|wanganui|gisborne|timaru|taupo|blenheim|ashburton|masterton|levin|cambridge|pukekohe|papakura|manukau|takapuna|albany|penrose|botany|howick|pakuranga|henderson|newmarket|parnell|ponsonby|grey lynn|epsom|remuera|ellerslie|onehunga|otahuhu|mangere|manurewa|papatoetoe|silverdale|orewa|whangaparaoa|warkworth|kumeu|westgate|glenfield|milford|devonport|porirua|petone|kapiti|paraparaumu|rolleston|rangiora|kaiapoi|wanaka|whakatane|thames|whitianga|matamata|morrinsville|tokoroa|kerikeri|paihia)$/i;
+const noPlace=(n,nzOnly)=>{const v=String(n).trim(),a=v.replace(/[\s,]+(nzl|nz)$/i,''),nz=a!==v,b=a.replace(/[\s,]+$/,'').replace(PLACE,''),w=b.split(/\s+/).filter(x=>/[a-z]/i.test(x)).length;return (nz||!nzOnly)&&b!==a&&w>=(nz?1:2)?b:nz&&a?a:v;};
 /* The part of a payee's name that stays the same from one transaction to the next */
-const payee=n=>{const raw=String(n).toLowerCase();
+const payee=n=>payeeWas(noPlace(n));
+const payeeWas=n=>{const raw=String(n).toLowerCase();
  const k=raw.replace(/\bw\/d\b/g,' ').replace(/\d{1,2} ?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*/g,' ').replace(/[^a-z]+/g,' ').replace(/new zealand/g,' ').replace(/\b(visa|mastercard|eftpos|pos|purchase|card|debit|credit|direct|automatic|payment|bill|ending|account|to|from|the|ltd|limited|nz|nzl)\b/g,' ').trim().split(/ +/).slice(0,3).join(' ');
  return k||'raw '+raw.replace(/[^a-z0-9]+/g,' ').trim();};
+/* What you've taught SNOUT is saved under each payee's name. Move anything saved under a name that still had a place on it. */
+function moveKeys(I){
+ const c=I.cfg;if(c?.kv===2||(!c&&!Object.values(I).some(x=>x.kind==='pay')))return I;
+ const V=new Map(),N=new Map();for(const d of Object.values(I))if(d.kind==='tx')for(const t of d.tx||[]){const a=payeeWas(t.n),b=payee(t.n);if(!V.has(a))V.set(a,new Map());const m=V.get(a);m.set(b,(m.get(b)||0)+1);N.set(a,(N.get(a)||0)+1);}
+ const to=k=>{const m=V.get(k);return m?[...m].sort((x,y)=>y[1]-x[1])[0][0]:k;},most=(x,y)=>(N.get(x.k)||0)-(N.get(y.k)||0),out={...I};
+ /* When two names become one, the one used most wins */
+ const merge=(L,id)=>{const M=new Map();[...(L||[])].sort(most).forEach(q=>{const x={...q,k:to(q.k)},i=id(x),o=M.get(i);M.set(i,o?{...o,...Object.fromEntries(Object.entries(x).filter(([,v])=>v!==''&&v!=null)),...(o.ia||x.ia?{ia:{...o.ia,...x.ia}}:{})}:x);});return [...M.values()];};
+ for(const p of Object.values(I))if(p.kind==='pay'&&p.key)out[p.id]={...p,key:to(p.key)};
+ if(c){out.cfg={...c,kv:2,rules:merge(c.rules,x=>x.k),links:merge(c.links,x=>[x.k,x.f,x.a,x.in].join('|')),no:[...new Set((c.no||[]).map(q=>{const [k,a]=q.split('|');return to(k)+(a!=null?'|'+a:'');}))],tags:merge(c.tags,x=>x.k+'|'+x.a)};
+  if(c.names)out.cfg.names=Object.fromEntries(Object.entries(c.names).map(([k,v])=>[to(k),v]).filter(([k,v])=>payee(v)!==k));}
+ else out.cfg={id:'cfg',kind:'cfg',kv:2};
+ return out;
+}
 const OWN=/credit ?card (re)?pay|card repayment|payment.*\b(visa|mastercard|credit card)\b|\btfr out\b|transfer to (my |own )?(savings|account)|between (my|own) accounts/i;
 
 /* ---------- Every transaction, with its category, regular payment and account match worked out ---------- */
@@ -405,7 +422,7 @@ async function csvSave(){
 const GAPS=[['w1',6,8],['w2',12,16],['m1',26,35],['m2',56,66],['m3',84,98],['m6',174,190],['y1',355,375]];
 const EVERYDAY=['gro','eat','car','cas','sho'];
 function freqOf(L){const g=L.slice(1).map((t,i)=>Math.round((t.day-L[i].day)/DAY)).filter(x=>x);if(!g.length)return '';if(g.length>1&&g.every(x=>x===28))return 'w4';return GAPS.find(([,lo,hi])=>g.filter(x=>x>=lo&&x<=hi).length>=g.length*.75)?.[0]||'';}
-const nice=n=>{let s=n.replace(/^(pos w\/d|eft-?pos|direct debit|automatic payment|bill payment|visa purchase|ap|dd)\b[\s\-:]*(?=\S)/i,'').replace(/-?\d\d:\d\d\s*;?\s*$|\s*;\s*$/,'').replace(/\b\d{3,}\b/g,' ').replace(/\s+(DD|AP)$/,'').replace(/\s+/g,' ').trim()||n;return s===s.toUpperCase()?s.toLowerCase().replace(/(^|[\s\-\/&(])([a-z])/g,(m,a,b)=>a+b.toUpperCase()):s;};
+const nice=n=>{let s=noPlace(n,true).replace(/^(pos w\/d|eft-?pos|direct debit|automatic payment|bill payment|visa purchase|ap|dd)\b[\s\-:]*(?=\S)/i,'').replace(/-?\d\d:\d\d\s*;?\s*$|\s*;\s*$/,'').replace(/\b\d{3,}\b/g,' ').replace(/\s+(DD|AP)$/,'').replace(/\s+/g,' ').trim()||n;return s===s.toUpperCase()?s.toLowerCase().replace(/(^|[\s\-\/&(])([a-z])/g,(m,a,b)=>a+b.toUpperCase()):s;};
 function detect(){
  const G=new Map(),out=[],no=new Set(cfg().no||[]),end={},P=store.pays();
  [...book()].reverse().forEach(t=>{end[t.acct]=Math.max(end[t.acct]||0,t.day);if(t.a>0&&t.on&&!t.reg&&!t.one&&!t.s){const k=t.acct+'|'+t.key;G.has(k)?G.get(k).push(t):G.set(k,[t]);}});
@@ -973,7 +990,7 @@ function clean(I){
   if(x.kind==='acct'&&str(x.name))out[id]={id,kind:'acct',name:str(x.name,40),color:(+x.color||0)%6,...(typeof x.card==='boolean'&&{card:x.card}),...(typeof x.loan==='boolean'&&{loan:x.loan}),...(Number.isFinite(x.bal)&&{bal:x.bal,...(day(x.balAt)&&{balAt:x.balAt})}),...(str(x.feed)&&day(x.feedFrom)&&{feed:str(x.feed),feedFrom:x.feedFrom,...(day(x.feedTo)&&{feedTo:x.feedTo})}),...(Array.isArray(x.refs)&&{refs:x.refs.filter(v=>/^\d{4,5}$/.test(v)).slice(0,20)})};
   else if(x.kind==='pay'&&str(x.name)&&+x.amount>0&&Object.hasOwn(FREQ,x.freq)&&day(x.date))out[id]={id,kind:'pay',name:str(x.name,60),amount:+x.amount,freq:x.freq,date:x.date,acct:str(x.acct),paused:!!x.paused,how:how(x.how),cat:str(x.cat),key:str(x.key),fix:!!x.fix,...(x.ok&&{ok:1})};
   else if(x.kind==='tx'&&Array.isArray(x.tx))out[id]={id,kind:'tx',acct:str(x.acct),ym:str(x.ym,7),tx:x.tx.filter(t=>t&&day(t.d)&&Number.isFinite(t.a)&&str(t.n)&&str(t.i)).map(t=>{const o={i:str(t.i),d:t.d,a:t.a,n:str(t.n),h:how(t.h)};if(str(t.y))o.y=str(t.y);if(str(t.c))o.c=str(t.c);if(Array.isArray(t.g))o.g=t.g.filter(v=>str(v)).map(v=>str(v,30)).slice(0,6);if(t.c&&t.p)o.p=1;if(how(t.o))o.o=t.o;if(t.r)o.r=1;if(t.one)o.one=1;if(str(t.to))o.to=str(t.to);if(str(t.f))o.f=str(t.f);if(t.s==='ig'||t.s==='of')o.s=t.s;return o;})};
-  else if(x.kind==='cfg'&&id==='cfg')out.cfg={id,kind:'cfg',cats:(Array.isArray(x.cats)?x.cats:[]).filter(c=>str(c?.k)&&str(c.n)).map(c=>({k:str(c.k),n:str(c.n,30)})),rules:(Array.isArray(x.rules)?x.rules:[]).filter(q=>str(q?.k)).map(q=>({k:str(q.k),...(str(q.c)&&{c:str(q.c)}),...(how(q.h)&&{h:q.h}),...(['in','x'].includes(q.i)&&{i:q.i}),...(q.ia&&typeof q.ia==='object'&&{ia:Object.fromEntries(Object.entries(q.ia).filter(([a,b])=>/^[\w-]+$/.test(a)&&(b==='in'||b==='x')))})})),...(x.names&&typeof x.names==='object'&&{names:Object.fromEntries(Object.entries(x.names).filter(([k,v])=>k.length<=80&&str(v)).map(([k,v])=>[k,str(v,60)]))}),tags:(Array.isArray(x.tags)?x.tags:[]).filter(q=>str(q?.k)&&Array.isArray(q.g)&&(q.a==='in'||q.a==='out'||Number.isFinite(q.a))).map(q=>({k:str(q.k),a:q.a,g:q.g.filter(v=>str(v)).map(v=>str(v,30)).slice(0,6)})),okdup:(Array.isArray(x.okdup)?x.okdup:[]).filter(v=>str(v)),fav:(Array.isArray(x.fav)?x.fav:[]).filter(v=>str(v)),csort:x.csort==='az'?'az':'n',...(CUT[x.cut?.p]&&{cut:{p:x.cut.p,...(day(x.cut.d)&&{d:x.cut.d})}}),prof:PROF[x.prof]?x.prof:'std',...('inc' in x&&{inc:+x.inc?.a>0&&Object.hasOwn(PER,x.inc.p)?{a:+x.inc.a,p:x.inc.p}:null}),psets:Object.fromEntries(Object.keys(PROF).filter(k=>PROF[k].B&&x.psets?.[k]).map(k=>{const q=x.psets[k],mp=o=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([a,b])=>str(a)&&PROF[k].B.some(z=>z[0]===b)));return [k,{...(q.v===2&&{v:2}),m:mp(q.m),a:mp(q.a),...(+q.inc?.a>0&&Object.hasOwn(PER,q.inc.p)&&{inc:{a:+q.inc.a,p:q.inc.p}})}];})),goals:(Array.isArray(x.goals)?x.goals:[]).filter(g=>str(g?.k)&&+g.a>0&&Object.hasOwn(PER,g.p)).map(g=>({k:str(g.k),a:+g.a,p:g.p})),links:(Array.isArray(x.links)?x.links:[]).filter(l=>str(l?.k)&&str(l.f)&&str(l.to)).map(l=>({k:str(l.k),f:str(l.f),a:+l.a||0,to:str(l.to),...(l.in&&{in:1})})),no:(Array.isArray(x.no)?x.no:[]).filter(v=>typeof v==='string')};
+  else if(x.kind==='cfg'&&id==='cfg')out.cfg={id,kind:'cfg',cats:(Array.isArray(x.cats)?x.cats:[]).filter(c=>str(c?.k)&&str(c.n)).map(c=>({k:str(c.k),n:str(c.n,30)})),rules:(Array.isArray(x.rules)?x.rules:[]).filter(q=>str(q?.k)).map(q=>({k:str(q.k),...(str(q.c)&&{c:str(q.c)}),...(how(q.h)&&{h:q.h}),...(['in','x'].includes(q.i)&&{i:q.i}),...(q.ia&&typeof q.ia==='object'&&{ia:Object.fromEntries(Object.entries(q.ia).filter(([a,b])=>/^[\w-]+$/.test(a)&&(b==='in'||b==='x')))})})),...(x.names&&typeof x.names==='object'&&{names:Object.fromEntries(Object.entries(x.names).filter(([k,v])=>k.length<=80&&str(v)).map(([k,v])=>[k,str(v,60)]))}),tags:(Array.isArray(x.tags)?x.tags:[]).filter(q=>str(q?.k)&&Array.isArray(q.g)&&(q.a==='in'||q.a==='out'||Number.isFinite(q.a))).map(q=>({k:str(q.k),a:q.a,g:q.g.filter(v=>str(v)).map(v=>str(v,30)).slice(0,6)})),...(x.kv===2&&{kv:2}),okdup:(Array.isArray(x.okdup)?x.okdup:[]).filter(v=>str(v)),fav:(Array.isArray(x.fav)?x.fav:[]).filter(v=>str(v)),csort:x.csort==='az'?'az':'n',...(CUT[x.cut?.p]&&{cut:{p:x.cut.p,...(day(x.cut.d)&&{d:x.cut.d})}}),prof:PROF[x.prof]?x.prof:'std',...('inc' in x&&{inc:+x.inc?.a>0&&Object.hasOwn(PER,x.inc.p)?{a:+x.inc.a,p:x.inc.p}:null}),psets:Object.fromEntries(Object.keys(PROF).filter(k=>PROF[k].B&&x.psets?.[k]).map(k=>{const q=x.psets[k],mp=o=>Object.fromEntries(Object.entries(o&&typeof o==='object'?o:{}).filter(([a,b])=>str(a)&&PROF[k].B.some(z=>z[0]===b)));return [k,{...(q.v===2&&{v:2}),m:mp(q.m),a:mp(q.a),...(+q.inc?.a>0&&Object.hasOwn(PER,q.inc.p)&&{inc:{a:+q.inc.a,p:q.inc.p}})}];})),goals:(Array.isArray(x.goals)?x.goals:[]).filter(g=>str(g?.k)&&+g.a>0&&Object.hasOwn(PER,g.p)).map(g=>({k:str(g.k),a:+g.a,p:g.p})),links:(Array.isArray(x.links)?x.links:[]).filter(l=>str(l?.k)&&str(l.f)&&str(l.to)).map(l=>({k:str(l.k),f:str(l.f),a:+l.a||0,to:str(l.to),...(l.in&&{in:1})})),no:(Array.isArray(x.no)?x.no:[]).filter(v=>typeof v==='string')};
  }
  return {...out};
 }
@@ -983,7 +1000,7 @@ async function readBackup(f){
  render();
 }
 function doRestore(){
- const old=store.items;store.items=S.restore.items;store.rev++;
+ const old=store.items;store.items=moveKeys(S.restore.items);store.rev++;
  if(!store.local()){store.items=old;store.rev++;S.restore=null;return fail("That backup doesn't fit in this browser's storage. Nothing was changed.");}
  store.keepSafe();S.restore=null;back();toast('Backup restored');
 }

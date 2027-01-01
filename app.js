@@ -2,7 +2,7 @@
 'use strict';
 /* ---------- Setup ---------- */
 const $app=document.getElementById('app'),$layer=document.getElementById('layer');
-const VER=29,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
+const VER=30,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
 /* How often a payment repeats: d = every n days, m = every n months, y = times a year */
 const FREQ={w1:{n:'Weekly',d:7,y:52},w2:{n:'2 weekly',d:14,y:26},w4:{n:'4 weekly',d:28,y:13},m1:{n:'Monthly',m:1,y:12},m2:{n:'2 monthly',m:2,y:6},m3:{n:'3 monthly',m:3,y:4},m6:{n:'6 monthly',m:6,y:2},y1:{n:'Yearly',m:12,y:1}};
 /* Views the summary can switch between */
@@ -279,10 +279,14 @@ function copies(E,L){
 }
 /* What a file would add: not already saved, and not a second copy */
 function newIn(f){
- const id=acct(f.acct)?f.acct:'',all=csvTx(f).tx,L=fresh(all,id);if(!id||!L.length)return {L,dup:0};
+ const id=acct(f.acct)?f.acct:'',all=csvTx(f).tx;let L=fresh(all,id);if(!id||!L.length)return {L,dup:0,live:0};
  const left=new Set(L),n=new Map(),sig=t=>`${t.d}|${t.a}|${t.n}`;all.forEach(t=>{if(!left.has(t))n.set(sig(t),(n.get(sig(t))||0)+1);});
- const E=Object.values(store.items).filter(d=>d.kind==='tx'&&d.acct===id).flatMap(d=>d.tx).filter(t=>{const c=n.get(sig(t));if(c)n.set(sig(t),c-1);return !c;}),C=new Set(copies(E,L).map(x=>x[0]));
- return {L:f.both?L:L.filter(t=>!C.has(t)),dup:C.size};
+ const E=Object.values(store.items).filter(d=>d.kind==='tx'&&d.acct===id).flatMap(d=>d.tx).filter(t=>{const c=n.get(sig(t));if(c)n.set(sig(t),c-1);return !c;});
+ /* Anything the live feed already brought in: same amount within 4 days, each used once */
+ const F=E.filter(t=>t.f).map(t=>({a:t.a,day:parse(t.d)})),was=L.length;
+ L=L.filter(t=>{const d=parse(t.d);let b=-1;F.forEach((x,k)=>{const g=Math.abs(x.day-d);if(Math.abs(x.a-t.a)<.005&&g<=4*DAY&&(b<0||g<Math.abs(F[b].day-d)))b=k;});if(b>=0)F.splice(b,1);return b<0;});
+ const C=new Set(copies(E.filter(t=>!t.f),L).map(x=>x[0]));
+ return {L:f.both?L:L.filter(t=>!C.has(t)),dup:C.size,live:was-L.length};
 }
 /* Accounts already holding two copies, from imports made at different times */
 let dupRev=-1,dupL=[];
@@ -340,13 +344,13 @@ function cutBar(){
  return `<div class="f"><span class="lbl">How far back?</span>${seg('cut',['all','3','12','d'].map(k=>[k,CUT[k]]),p)}${p==='d'?`<input class="t-in" type="date" id="cutd" aria-label="Import from" max="${iso(today())}" value="${esc(cfg().cut?.d||'')}">`:''}<p class="hint">${c?`Only payments from ${esc(fmtD(parse(c),{day:'numeric',month:'long',year:'numeric'}))} onwards.`:p==='d'?'Pick the earliest date to import.':'Every payment in the file.'}</p></div>`;
 }
 function vFile(f,i){
- const A=store.accts(),r=csvTx(f),{L:nw,dup}=newIn(f),D=r.tx.map(t=>t.d).sort(),yr=D.length&&D[0].slice(0,4)!==iso(today()).slice(0,4),d=x=>esc(fmtD(parse(x),{day:'numeric',month:'short',...(yr&&{year:'numeric'})})),open=f.open||!r.all;
+ const A=store.accts(),r=csvTx(f),{L:nw,dup,live}=newIn(f),D=r.tx.map(t=>t.d).sort(),yr=D.length&&D[0].slice(0,4)!==iso(today()).slice(0,4),d=x=>esc(fmtD(parse(x),{day:'numeric',month:'short',...(yr&&{year:'numeric'})})),open=f.open||!r.all;
  const col=(k,l,none)=>`<label class="f"><span class="lbl">${l}</span><select class="t-in" id="map-${i}-${k}" data-q="${i}" data-m="${k}"><option value="-1">${none}</option>${Array.from({length:f.W},(_,j)=>`<option value="${j}" ${f.map[k]===j?'selected':''}>${esc(f.head?.[j]||'Column '+(j+1))} (${esc((f.body.find(b=>b[j])?.[j]||'empty').slice(0,18))})</option>`).join('')}</select></label>`;
  return `<div class="card"><p class="fname">${esc(f.name)}</p>${r.all?`<div class="real" style="border:0;padding:0 0 12px"><span><b class="n">${nw.length?plural(nw.length,'new transaction'):'Nothing new'}</b><br>${D.length?`${d(D[0])} to ${d(D.at(-1))}`:'None in this time'}${r.cut?`<br>${plural(r.cut,'older payment')} left out`:''}</span><span style="text-align:right"><b>${money(sumA(nw.filter(t=>t.a>0)))}</b><br>out</span></div>`:'<p class="err">SNOUT can\'t tell which columns to use. Pick them below.</p>'}
  ${A.length?`<select class="t-in" id="csv-acct-${i}" data-q="${i}" data-c="acct" aria-label="Which account is ${esc(f.name)}?"><option value="">Which account is this?</option>${A.map(a=>`<option value="${esc(a.id)}" ${f.acct===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}<option value="new" ${f.acct==='new'?'selected':''}>+ New account</option></select>`:''}
  ${f.acct==='new'?`<input class="t-in" style="margin-top:8px" id="csv-new-${i}" data-q="${i}" data-c="newAcct" maxlength="40" placeholder="Name this account, e.g. Everyday" aria-label="Account name" autocomplete="off" value="${esc(f.newAcct)}">`:''}
  ${acct(f.acct)?.feed?'<p class="err" style="margin:10px 0 0">This account has a live feed. Importing a file as well can count payments twice.</p>':''}
- ${dup?`<p class="hint" style="margin-top:10px">${f.both?`${plural(dup,'payment')} may be counted twice.`:`${plural(dup,'payment')} skipped, because this account already has the same amounts on nearly the same days.`}</p><button class="lnk" id="both-${i}" data-act="both" data-k="${i}">${f.both?'Skip them':'Import them anyway'}</button><br>`:''}
+ ${live?`<p class="hint" style="margin-top:10px">${plural(live,'payment')} skipped, because your live feed already brought ${live>1?'them':'it'} in.</p>`:''}${dup?`<p class="hint" style="margin-top:10px">${f.both?`${plural(dup,'payment')} may be counted twice.`:`${plural(dup,'payment')} skipped, because this account already has the same amounts on nearly the same days.`}</p><button class="lnk" id="both-${i}" data-act="both" data-k="${i}">${f.both?'Skip them':'Import them anyway'}</button><br>`:''}
  <button class="lnk" data-act="fopen" data-k="${i}" aria-expanded="${open}">${open?'Hide details':'Looks wrong?'}</button>
  ${open?`${r.bad?`<p class="hint">${plural(r.bad,'line')} couldn't be read</p>`:''}${r.tx.slice(0,3).map(t=>txRow(t,1)).join('')}
  ${acct(f.acct)?.card==null?`<div class="f" style="margin-top:14px"><span class="lbl">What kind?</span><div class="seg" role="group">${[[0,'Bank account'],[1,'Credit card']].map(([k,n])=>`<button id="csvcard-${i}-${k}" data-act="csvcard" data-k="${i}|${k}" aria-pressed="${!!k===!!csvCard(f)}">${n}</button>`).join('')}</div></div>`:''}

@@ -2,7 +2,7 @@
 'use strict';
 /* ---------- Setup ---------- */
 const $app=document.getElementById('app'),$layer=document.getElementById('layer');
-const VER=28,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
+const VER=29,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
 /* How often a payment repeats: d = every n days, m = every n months, y = times a year */
 const FREQ={w1:{n:'Weekly',d:7,y:52},w2:{n:'2 weekly',d:14,y:26},w4:{n:'4 weekly',d:28,y:13},m1:{n:'Monthly',m:1,y:12},m2:{n:'2 monthly',m:2,y:6},m3:{n:'3 monthly',m:3,y:4},m6:{n:'6 monthly',m:6,y:2},y1:{n:'Yearly',m:12,y:1}};
 /* Views the summary can switch between */
@@ -961,7 +961,7 @@ function learnNames(votes){
 async function feedSync(all){
  if(syncing||!feed.url||!fed().length)return 0;syncing=true;
  try{
-  let added=0,good=0,err=null;const bad=[],no={say:'Could not save everything. This device may be out of space.'};
+  let added=0,good=0,err=null;const bad=[],got1={...feed.got},no={say:'Could not save everything. This device may be out of space.'};
   /* Look back 10 days each time, since banks can post payments late */
   const since=a=>a.feedTo&&!all?Math.max(parse(a.feedFrom),parse(a.feedTo)-10*DAY):parse(a.feedFrom);
   for(const a of fed()){
@@ -969,7 +969,7 @@ async function feedSync(all){
    try{items=(await relay('/transactions?acct='+encodeURIComponent(a.feed)+'&from='+iso(since(a)-DAY))).items;}
    catch(e){err=e;if(!['reconnect','gone','feed'].includes(e.code))throw e;bad.push([a.name,e.say]);continue;}
    if(!acct(a.id))continue;good++;
-   const nth={},got=items.map(t=>{const o=feedTx(t,isCard(a));if(o&&!o.f){const k=`${o.d}|${o.a}|${t.text||''}|${t.who||''}`;nth[k]=(nth[k]||0)+1;o.f='n'+small(k)+'-'+nth[k];}return o;}).filter(o=>o&&o.d>=from).sort((x,y)=>x.d<y.d?-1:1);
+   const nth={},raw=items.map(t=>{const o=feedTx(t,isCard(a));if(o&&!o.f){const k=`${o.d}|${o.a}|${t.text||''}|${t.who||''}`;nth[k]=(nth[k]||0)+1;o.f='n'+small(k)+'-'+nth[k];}return o;}),got=raw.filter(o=>o&&o.d>=from).sort((x,y)=>x.d<y.d?-1:1);
    const docs=Object.values(store.items).filter(x=>x.kind==='tx'&&x.acct===a.id),have=new Map(),plain=[];docs.forEach(x=>x.tx.forEach(t=>t.f?have.set(t.f,t):plain.push({a:t.a,n:t.n,day:parse(t.d)})));
    const ids=new Set(got.map(o=>o.f)),lost=[...have.values()].filter(t=>!ids.has(t.f)&&t.d>=from),swap=new Map(),add=[],votes=new Map();
    for(const o of got){
@@ -986,9 +986,11 @@ async function feedSync(all){
    const names=cfg().names||{};add.forEach(o=>{const k=payee(o.n);if(Object.hasOwn(names,k)&&payee(names[k])!==k)o.n=names[k];});
    if(!await addTx(a.id,add)||!await store.put({...store.items[a.id],feedTo:iso(today())}))throw no;
    added+=add.length;
+   /* A note of what arrived, so the screen can say why nothing was added */
+   if(all||!got1[a.id]||add.length)got1[a.id]={n:items.length,x:raw.filter(o=>!o).length,add:add.length,a:got[0]?.d||'',b:got.at(-1)?.d||''};
   }
   if(!good&&err)throw err;
-  saveFeed({last:Date.now(),bad});return added;
+  saveFeed({last:Date.now(),bad,got:got1});return added;
  }finally{syncing=false;}
 }
 const ago=t=>{const m=Math.round((Date.now()-t)/6e4);return m<2?'just now':m<60?m+' minutes ago':m<1440?plural(Math.round(m/60),'hour')+' ago':plural(Math.round(m/1440),'day')+' ago';};
@@ -997,6 +999,10 @@ async function autoSync(){
  if(!feed.url||!fed().length||Date.now()-(feed.last||0)<36e5||navigator.onLine===false)return;
  try{const n=await feedSync();if(S.view==='home'&&!S.sheet)render();if(n)toast(`${plural(n,'new transaction')}`);}catch(e){}
 }
+/* What the last full check brought in for one account */
+const gotNote=id=>{const g=feed.got?.[id];if(!g)return '';const d=x=>fmtD(parse(x),{day:'numeric',month:'short',year:'numeric'});
+ if(!g.n)return 'Lunch Flow sent nothing for this account';const old=g.n-g.x-g.add;
+ return `Lunch Flow sent ${g.n}${g.a?`, ${d(g.a)} to ${d(g.b)}`:''}: ${[`${g.add} new`,old>0&&`${old} already here`,g.x&&`${g.x} couldn't be read`].filter(Boolean).join(', ')}`;};
 const firstDay=id=>{const t=book().filter(t=>t.acct===id).at(-1);return t?'Goes back to '+esc(fmtD(t.day,{day:'numeric',month:'short',year:'numeric'})):'Nothing has arrived yet';};
 function vFeeds(){
  const F=S.fd??={url:feed.url||'',acc:null,pick:{},back:'12',err:''},A=store.accts(),err=F.err?`<p class="err" role="alert">${esc(F.err)}</p>`:'';
@@ -1012,7 +1018,7 @@ function vFeeds(){
  }
  const L=fed();
  return bar('Live feeds')+`${err}<div class="card sum"><div class="lbl" style="margin-top:0">Last checked</div><div style="font-size:20px;font-weight:600;margin:4px 0 0">${feed.last?ago(feed.last):'Not yet'}</div></div>
- ${feed.bad?.length?warn('Some accounts didn\'t update',`<ul>${feed.bad.map(([n,w])=>`<li><b>${esc(n)}</b>: ${esc(w)}</li>`).join('')}</ul>`):''}${L.length?`<div class="card list">${L.map(a=>`<div class="row"><span class="t"><b class="n">${dot(a)}${esc(a.name)}</b><small>${firstDay(a.id)}</small></span></div>`).join('')}</div>`:'<p class="note">No accounts are linked yet.</p>'}
+ ${feed.bad?.length?warn('Some accounts didn\'t update',`<ul>${feed.bad.map(([n,w])=>`<li><b>${esc(n)}</b>: ${esc(w)}</li>`).join('')}</ul>`):''}${L.length?`<div class="card list">${L.map(a=>`<div class="row"><span class="t"><b class="n">${dot(a)}${esc(a.name)}</b><small>${firstDay(a.id)}</small>${gotNote(a.id)?`<small>${esc(gotNote(a.id))}</small>`:''}</span></div>`).join('')}</div>`:'<p class="note">No accounts are linked yet.</p>'}
  <p class="hint">SNOUT checks when you open it. Lunch Flow reads your banks about once a day, so today's payments can take until tomorrow.</p>
  <div class="end"><button class="btn" data-act="fmatch">Change accounts</button>${S.confirm==='feed'?`<p class="hint">Stop live feeds on this device? Your transactions stay.</p><div class="two"><button class="btn" data-act="noconfirm">Keep</button><button class="btn dng" data-act="foff">Stop</button></div>`:'<button class="btn dngo" data-act="fask">Stop live feeds</button>'}</div>${L.length?dock('Refresh now','frefresh'):''}`;
 }
@@ -1040,10 +1046,10 @@ const FEEDS={
    const last=book().find(t=>t.acct===x.id)?.day;
    if(!await store.put({...x,card:x.card??feedCard(a),feed:a.id,feedFrom:last?iso(Math.min(last-4*DAY,parse(back))):back}))throw no;F.pick[a.id]=x.id;
   }
-  const was=matched(),n=await feedSync(),m=matched()-was;F.acc=null;toast(`${plural(n,'transaction')} added${m>0?`, ${plural(m,'transfer')} matched`:''}`);});},
+  const was=matched(),n=await feedSync(),m=matched()-was;F.acc=null;toast(`${n?plural(n,'transaction')+' added':'Connected. Nothing new to add'}${m>0?`, ${plural(m,'transfer')} matched`:''}`);});},
  frefresh(){feedTry(async()=>{const n=await feedSync(true);toast(n?plural(n,'new transaction'):'Nothing new yet');});},
  fask(){S.confirm='feed';render();},
- async foff(){for(const x of fed()){const {feed:_,feedFrom:__,feedTo:___,...k}=x;if(!await store.put(k))return toast('Could not save. Try again.');}saveFeed({on:0,url:'',last:0,bad:[]});S.confirm=false;S.fd=null;render();toast('Live feeds stopped');}
+ async foff(){for(const x of fed()){const {feed:_,feedFrom:__,feedTo:___,...k}=x;if(!await store.put(k))return toast('Could not save. Try again.');}saveFeed({on:0,url:'',last:0,bad:[],got:{}});S.confirm=false;S.fd=null;render();toast('Live feeds stopped');}
 };
 
 /* ---------- Settings, and the ways to delete things ---------- */

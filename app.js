@@ -2,7 +2,7 @@
 'use strict';
 /* ---------- Setup ---------- */
 const $app=document.getElementById('app'),$layer=document.getElementById('layer');
-const VER=35,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
+const VER=36,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
 /* How often a payment repeats: d = every n days, m = every n months, y = times a year */
 const FREQ={w1:{n:'Weekly',d:7,y:52},w2:{n:'2 weekly',d:14,y:26},w4:{n:'4 weekly',d:28,y:13},m1:{n:'Monthly',m:1,y:12},m2:{n:'2 monthly',m:2,y:6},m3:{n:'3 monthly',m:3,y:4},m6:{n:'6 monthly',m:6,y:2},y1:{n:'Yearly',m:12,y:1}};
 /* Views the summary can switch between */
@@ -155,15 +155,17 @@ function book(){
  const pick=(...c)=>c.find(k=>k&&ok.has(k))||'',K=links(),open=t=>!t.c||t.c==='x';
  /* "Transfer to Holiday" when you have an account called Holiday */
  const named=t=>{if(!/\b(transfer|tfr|trf|xfer)\b/i.test(t.n))return '';const W=new Set(words(t.n)),M=A.filter(a=>a.id!==t.acct&&a.w.length&&a.w.every(w=>W.has(w)));return M.length===1?M[0].id:'';};
+ /* Just the account's own name, like "Exchange Account" for Kiwibank - Exchange. Between two with the same name, the one in use. */
+ const used=new Set(L.map(t=>t.acct)),bare=t=>{const W=words(t.n);if(!W.length)return '';let M=A.filter(a=>a.id!==t.acct&&!loans.has(a.id)&&a.w.length===W.length&&a.w.every(w=>W.includes(w)));if(M.length>1)M=M.filter(a=>used.has(a.id));return M.length===1?M[0].id:'';};
  for(const t of L){
   t.card=cards.has(t.acct);t.loan=loans.has(t.acct);if(t.loan)continue;
   if(t.a<0){
    t.say=inRule(t);if(t.card&&t.say==='in')t.say='';t.ref=!!t.r||(t.card&&!CARDPAY.test(say(t)));
-   if(open(t))t.link=t.to||K.find(l=>l.in&&l.k===t.key&&l.f===t.acct)?.to||(t.say?'':named(t));
+   if(open(t))t.link=t.to||K.find(l=>l.in&&l.k===t.key&&l.f===t.acct)?.to||bare(t)||(t.say?'':named(t));
    continue;
   }
   t.reg=t.one||t.s?null:pays.find(({p,k,s})=>(!p.fix||Math.abs(p.amount-t.a)<.01)&&(p.key?k===t.key:s.length>2&&!k.startsWith('raw ')&&((' '+t.key+' ').includes(' '+k+' ')||norm(t.key).startsWith(s))))?.p||null;
-  if(open(t)){const M=K.filter(l=>!l.in&&l.k===t.key&&l.f===t.acct&&(!l.a||Math.abs(l.a-t.a)<.01));t.link=t.to||(M.find(l=>l.a)||M[0])?.to||(t.rule?.c||t.reg?'':named(t));}
+  if(open(t)){const M=K.filter(l=>!l.in&&l.k===t.key&&l.f===t.acct&&(!l.a||Math.abs(l.a-t.a)<.01));t.link=t.to||(M.find(l=>l.a)||M[0])?.to||(t.rule?.c||t.reg?'':named(t)||bare(t));}
  }
  /* A payment that lands on a loan is the repayment: counted once, here, and never as a transfer */
  const owed=new Map();L.forEach(t=>{if(t.loan&&t.a<0){const c=Math.round(-t.a*100);owed.has(c)?owed.get(c).push(t):owed.set(c,[t]);}});
@@ -184,9 +186,12 @@ function book(){
  outs.forEach(t=>{if(!t.pair)match(t,i=>i.link===t.acct&&(!t.link||t.link===i.acct));});
  /* Paying off a card is never spending, because the card's own purchases already are */
  outs.forEach(t=>{if(!t.pair&&!t.link)match(t,i=>i.card&&(CARDY.test(say(t))||(CARDPAY.test(say(i))&&!mine(t)&&!EVERYDAY.includes(guessCat(t.n)))));});
- outs.forEach(t=>{if(!t.pair&&(t.link||(!mine(t)&&!EVERYDAY.includes(guessCat(t.n)))))match(t,i=>(!i.r||i.card)&&(!t.link||t.link===i.acct)&&(i.say!=='in'||!!t.link||MOVEY.test(say(t))||MOVEY.test(say(i))));});
+ /* An "Income" answer given before the other account was added: if the same amounts keep leaving one account and landing in the other, it's a transfer */
+ const again=new Map(),route=(t,i)=>t.acct+'|'+i.acct+'|'+i.key;outs.forEach(t=>{if(t.pair||t.link||EVERYDAY.includes(guessCat(t.n)))return;const i=near(t,i=>i.say==='in'&&!i.link);if(i){const k=route(t,i);again.set(k,(again.get(k)||new Set()).add(i.i));}});
+ const moves=(t,i)=>i.say!=='in'||MOVEY.test(say(t))||MOVEY.test(say(i))||again.get(route(t,i))?.size>1;
+ outs.forEach(t=>{if(!t.pair&&(t.link||(!mine(t)&&!EVERYDAY.includes(guessCat(t.n)))))match(t,i=>(!i.r||i.card)&&(!t.link||t.link===i.acct)&&(!!t.link||moves(t,i)));});
  /* You count the money leaving as spending: where it landed still isn't income */
- outs.forEach(t=>{if(t.pair||t.link||!(mine(t)||t.reg))return;const i=near(t,i=>i.say!=='in'&&(MOVEY.test(say(t))||MOVEY.test(say(i))));if(i){i.half=i.pair=true;i.other=t.acct;}});
+ outs.forEach(t=>{if(t.pair||t.link||!(mine(t)||t.reg))return;const i=near(t,i=>i.say==='in'?moves(t,i):MOVEY.test(say(t))||MOVEY.test(say(i)));if(i){i.half=i.pair=true;i.other=t.acct;}});
  /* The same sender into the same account, outside what's been imported for the other one, is the same transfer */
  const from=new Map();L.forEach(t=>{if(t.a<0&&t.pair){const k=t.acct+'|'+t.key,g=from.get(k)||{o:new Set(),n:0,sure:false};g.o.add(t.other);g.n++;if(t.link||K.some(l=>!l.in&&l.f===t.other&&l.to===t.acct))g.sure=true;from.set(k,g);}});
  L.forEach(t=>{if(t.a>=0||t.loan||t.pair||t.link||t.ref||t.c||t.say)return;const g=from.get(t.acct+'|'+t.key);if(!g||g.o.size>1)return;const o=[...g.o][0],[a,b]=range[o];if(g.sure||(g.n>1&&(t.day<a-4*DAY||t.day>b+4*DAY)))t.link=o;});

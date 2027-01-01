@@ -1,14 +1,13 @@
 {
   "name": "snout-feed",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": { "deploy": "wrangler deploy", "dev": "wrangler dev" },
   "devDependencies": { "wrangler": "^4.0.0" },
   "cloudflare": {
     "bindings": {
-      "AKAHU_USER_TOKEN": { "description": "Your Akahu User Access Token. Starts with user_token_" },
-      "AKAHU_APP_TOKEN": { "description": "Your Akahu App ID Token. Starts with app_token_" },
+      "LUNCHFLOW_KEY": { "description": "Your Lunch Flow API key, from an API destination in Lunch Flow" },
       "SNOUT_CODE": { "description": "The connection code shown in SNOUT, under Settings, Live feeds" },
       "ALLOWED_ORIGIN": { "description": "Where SNOUT lives. Leave this as it is." }
     }

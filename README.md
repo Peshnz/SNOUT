@@ -10,7 +10,7 @@
 
 Your data stays in your browser on your device. There is no SNOUT server, account or tracking.
 
-**Live feeds are optional.** If you turn them on, SNOUT reads your transactions from [Akahu](https://my.akahu.nz) through a private relay you run on your own Cloudflare account (see `feed/`). The relay holds your Akahu tokens, only reads, and stores nothing. The page's security policy only lets it connect to `workers.dev` addresses.
+**Live feeds are optional.** If you turn them on, SNOUT reads your transactions from [Lunch Flow](https://www.lunchflow.app) through a private relay you run on your own Cloudflare account (see `feed/`). The relay holds your Lunch Flow key, only reads, and stores nothing. The page's security policy only lets it connect to `workers.dev` addresses.
 
  Use **Back up** in the app to save a copy or move to another device.
 

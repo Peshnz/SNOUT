@@ -2,7 +2,7 @@
 'use strict';
 /* ---------- Setup ---------- */
 const $app=document.getElementById('app'),$layer=document.getElementById('layer');
-const VER=38,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
+const VER=39,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
 /* How often a payment repeats: d = every n days, m = every n months, y = times a year */
 const FREQ={w1:{n:'Weekly',d:7,y:52},w2:{n:'2 weekly',d:14,y:26},w4:{n:'4 weekly',d:28,y:13},m1:{n:'Monthly',m:1,y:12},m2:{n:'2 monthly',m:2,y:6},m3:{n:'3 monthly',m:3,y:4},m6:{n:'6 monthly',m:6,y:2},y1:{n:'Yearly',m:12,y:1}};
 /* Views the summary can switch between */
@@ -47,7 +47,7 @@ const store={mode:'loading',items:{},rev:0,
 };
 
 /* ---------- State ---------- */
-const S={view:'home',stack:[],per:'w',filter:'all',sort:'due',draft:null,err:'',confirm:false,busy:false,hp:0,proj:false,ph:'',pieOpen:false,tf:null,pos:{},un:null,up:{p:'all',ym:'',from:'',to:''},sheet:null,ncv:''};
+const S={view:'home',stack:[],per:'w',filter:'all',sort:'due',draft:null,err:'',confirm:false,busy:false,hp:0,proj:false,bud:false,ph:'',pieOpen:false,tf:null,pos:{},un:null,up:{p:'all',ym:'',from:'',to:''},sheet:null,ncv:''};
 try{const p=localStorage.getItem(PKEY);if(PER[p])S.per=p;S.pieOpen=localStorage.getItem(OKEY)==='1';}catch(e){}
 const live=()=>{const mv=moved();return store.pays().filter(p=>!p.paused&&!mv.has(p.id));};
 const acct=id=>{const a=store.items[id];return a&&a.kind==='acct'?a:null;};
@@ -720,11 +720,13 @@ const rangeName=([a,b])=>{const A=new Date(a),B=new Date(b),y=A.getUTCFullYear()
  return `${fmtD(a,{day:'numeric',...((far||A.getUTCMonth()!==B.getUTCMonth())&&{month:'short'}),...(far&&{year:'numeric'})})} to ${fmtD(b,{day:'numeric',month:'short',year:'numeric'})}`;};
 const inRange=([a,b])=>book().filter(t=>t.day>=a&&t.day<=b);
 
-/* ---------- Budget: a goal for any category, kept in the period it was typed in ---------- */
+/* ---------- Budget: a goal for any category, kept in the period it was typed in. It covers everything except regular payments. ---------- */
 const goals=()=>(cfg().goals||[]).filter(g=>catName(g.k)&&PER[g.p]);
 const goalIn=(g,k=S.per)=>g.a*PER[g.p].y/PER[k].y;
-/* Goals, plus the regular payments in categories that have no goal */
-const setAside=()=>{const G=goals(),has=new Set(G.map(g=>g.k));return G.reduce((s,g)=>s+goalIn(g),0)+total(live().filter(p=>!has.has(payCat(p))));};
+const setAside=()=>goals().reduce((s,g)=>s+goalIn(g),0)+total(live());
+/* Spending a budget covers, by category, and the regular payments it leaves out */
+const byCat=(L,f)=>{const m=new Map();L.forEach(t=>{if(t.ct&&f(t))m.set(t.cat,(m.get(t.cat)||0)+t.a);});return m;};
+const flexOf=L=>byCat(L,t=>!t.reg),regOf=L=>byCat(L,t=>!!t.reg);
 /* Before anything is imported there is no spending to show, so show what regular payments need */
 function asideBox(cnt,sum){
  const P=PER[S.per];
@@ -776,7 +778,7 @@ function projNote(P,T,W){
 }
 
 /* What a category has averaged lately/* What a category has averaged lately, for one period: up to the last 3 months of transactions */
-function usual(k){const u={};lately(k)?.L.forEach(t=>{if(t.ct)u[t.cat]=(u[t.cat]||0)+t.a;});return u;}
+function usual(k,flex){const u={};lately(k)?.L.forEach(t=>{if(t.ct&&!(flex&&t.reg))u[t.cat]=(u[t.cat]||0)+t.a;});return u;}
 const goalStr=(g,k)=>g?String(+goalIn(g,k).toFixed(2)):'';
 /* Take what has been typed; goals that weren't touched keep their exact amount */
 function goalsTyped(){
@@ -785,9 +787,9 @@ function goalsTyped(){
  b.s={};return '';
 }
 function vBudget(){
- const b=S.bd,u=usual(b.p),reg={};live().forEach(p=>{const c=payCat(p);reg[c]=(reg[c]||0)+per(p,b.p);});
- return bar('Budgets')+`<p class="hint" style="margin-bottom:12px">Fill in the ones you want and leave the rest blank.</p>${seg('bper',Object.entries(PER).map(([k,p])=>[k,p.n]),b.p)}${S.err?`<p class="err" role="alert" style="margin-top:12px">${esc(S.err)}</p>`:''}
- <div class="card list" style="margin-top:12px">${b.order.map(k=>{const n=catName(k),h=[u[k]>0&&`Usually ${money(u[k])}`,reg[k]>0&&`${money(reg[k])} is regular`].filter(Boolean);return `<label class="row"><span class="t"><b class="n">${esc(n)}</b>${h.map(x=>`<small>${x}</small>`).join('')}</span><span class="amt gin">$<input id="goal-${esc(k)}" data-goal="${esc(k)}" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="${esc(n)} budget each ${PER[b.p].each}" value="${esc(b.s[k]??goalStr(b.g[k],b.p))}"></span></label>`;}).join('')}</div>${dock('Save budgets','goalsave')}`;
+ const b=S.bd,u=usual(b.p,1),reg={};live().forEach(p=>{const c=payCat(p);reg[c]=(reg[c]||0)+per(p,b.p);});
+ return bar('Budgets')+`<p class="hint" style="margin-bottom:12px">Fill in the ones you want and leave the rest blank. Regular payments aren't counted, so only budget for what's on top of them.</p>${seg('bper',Object.entries(PER).map(([k,p])=>[k,p.n]),b.p)}${S.err?`<p class="err" role="alert" style="margin-top:12px">${esc(S.err)}</p>`:''}
+ <div class="card list" style="margin-top:12px">${b.order.map(k=>{const n=catName(k),h=[u[k]>0&&`Usually ${money(u[k])}`,reg[k]>0&&`${money(reg[k])} regular, not counted`].filter(Boolean);return `<label class="row"><span class="t"><b class="n">${esc(n)}</b>${h.map(x=>`<small>${x}</small>`).join('')}</span><span class="amt gin">$<input id="goal-${esc(k)}" data-goal="${esc(k)}" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="${esc(n)} budget each ${PER[b.p].each}" value="${esc(b.s[k]??goalStr(b.g[k],b.p))}"></span></label>`;}).join('')}</div>${dock('Save budgets','goalsave')}`;
 }
 async function goalSave(){
  const e=goalsTyped();if(e)return fail(e);
@@ -816,7 +818,7 @@ function versus(L,T,W){
 /* One category: spent as the bar, its budget as the thin line under it, both on the same scale */
 function catRow(g,c,max){
  const w=v=>v>0?Math.min(100,Math.max(1.5,v/max*100)):0,more=g.b&&g.v-g.b>.005,over=more&&!g.save;
- return `<button class="row acc" data-act="hcat" data-k="${esc(g.k)}"><span class="top"><span>${esc(g.n)}${g.c&&!S.proj?` <small style="display:inline;font-weight:400">${g.c}</small>`:''}</span><span class="v">${money(g.v)}</span></span><span class="track"><i style="width:${w(g.v)}%;background:${c}"></i></span>${g.b?`<span class="bl ${over?'over':''}" style="width:${w(g.b)}%"></span>`:''}${g.b||g.u&&!S.proj?`<span class="under"><span class="${over?'over':''}">${g.b?(over?`${money(g.v-g.b)} over ${money(g.b)}`:more?`${money(g.v-g.b)} more than planned`:`${money(g.b-Math.max(0,g.v))} ${g.save?'to go':'left'} of ${money(g.b)}`):''}</span><span>${g.u&&!S.proj?`Avg ${money(g.u)}`:''}</span></span>`:''}</button>`;
+ return `<button class="row acc" data-act="hcat" data-k="${esc(g.k)}"><span class="top"><span>${esc(g.n)}${g.c&&!S.proj?` <small style="display:inline;font-weight:400">${g.c}</small>`:''}</span><span class="v">${money(g.v)}</span></span><span class="track"><i style="width:${w(g.v)}%;background:${c}"></i></span>${g.b?`<span class="bl ${over?'over':''}" style="width:${w(g.b)}%"></span>`:''}${g.b||g.u&&!S.proj?`<span class="under"><span class="${over?'over':''}">${g.b?(over?`${money(g.v-g.b)} over ${money(g.b-(g.r||0))}`:more?`${money(g.v-g.b)} more than planned`:`${money(g.b-Math.max(g.r||0,g.v))} ${g.save?'to go':'left'} of ${money(g.b-(g.r||0))}`):''}</span><span>${g.u&&!S.proj?`Avg ${money(g.u)}`:''}</span></span>`:''}</button>`;
 }
 /* ---------- Budget profiles: Standard, or buckets that each get a share of average income ---------- */
 const PROF={
@@ -855,7 +857,7 @@ function bucketInc(){
  return {inc:real>0?real:profIncome(),real:real>0,none:over&&!(real>0),R,wait:over?-sumA(L.filter(t=>t.wait&&t.a<0&&!t.ref)):0};
 }
 function bucketData(L){
- const now=bucketSum(L),l=lately(),was=l&&bucketSum(l.L),inc=bucketInc().inc,k0=profK(),GB=new Map(goals().map(g=>[g.k,goalIn(g)]));
+ const now=bucketSum(L),l=lately(),was=l&&bucketSum(l.L),inc=bucketInc().inc,k0=profK(),RG=l?regOf(l.L):new Map(),GB=new Map(goals().map(g=>[g.k,goalIn(g)+Math.max(0,RG.get(g.k)||0)]));
  return PROF[k0].B.map(([k,n,pct,d],i)=>{
   const x=now.get(k),w=was?.get(k),s=new Map(x.s),b=inc*pct/100;w?.s.forEach((o,c)=>{if(!s.has(c))s.set(c,{...o,v:0,c:0});});
   GB.forEach((_,c)=>{if(bucketOf(c)===k&&!s.has(c))s.set(c,{k:c,n:catName(c),v:0,c:0});});
@@ -888,15 +890,32 @@ async function bucketSave(){
  back();toast('Buckets saved');
 }
 function spentBox(R,L,J){
- let PB='';const T=sumA(L.filter(t=>t.ct)),W=sumA(L.filter(t=>t.wait&&t.a>0)),G=groups(L.filter(t=>t.ct)),pos=G.filter(g=>g.v>0),C=pieColors(pos),PT=pos.reduce((s,g)=>s+g.v,0),rest=pos.slice(5),U=usual(S.per),B=new Map(goals().map(g=>[g.k,goalIn(g)])),
- A=[...G,...[...B.keys()].filter(k=>!G.some(g=>g.k===k)).map(k=>({k,n:catName(k),v:0,c:0}))].map(g=>({...g,b:B.get(g.k)||0,u:!J&&U[g.k]>0?U[g.k]:0})),max=Math.max(1,...A.map(g=>Math.max(g.v,g.b))),
+ let PB='';const T=sumA(L.filter(t=>t.ct)),W=sumA(L.filter(t=>t.wait&&t.a>0)),G=groups(L.filter(t=>t.ct)),pos=G.filter(g=>g.v>0),C=pieColors(pos),PT=pos.reduce((s,g)=>s+g.v,0),rest=pos.slice(5),U=usual(S.per),B=new Map(goals().map(g=>[g.k,goalIn(g)])),RG=regOf(L),
+ A=[...G,...[...B.keys()].filter(k=>!G.some(g=>g.k===k)).map(k=>({k,n:catName(k),v:0,c:0}))].map(g=>({...g,r:B.has(g.k)?Math.max(0,RG.get(g.k)||0):0,b:B.has(g.k)?B.get(g.k)+Math.max(0,RG.get(g.k)||0):0,u:!J&&U[g.k]>0?U[g.k]:0})),max=Math.max(1,...A.map(g=>Math.max(g.v,g.b))),
  P=[...pos.slice(0,5).map(g=>({n:g.n,v:g.v,c:C[g.k]})),...(rest.length?[{n:rest.length===1?rest[0].n:`${rest.length} others`,v:rest.reduce((s,g)=>s+g.v,0),c:'var(--c5)'}]:[])],pc=v=>{const x=v/PT*100;return x<1?'<1%':Math.round(x)+'%';};
  const D=profK()==='std'?null:bucketData(L);
  if(D){
   const inc=bucketInc().inc,Z=D.filter(g=>g.v>0),used=Z.reduce((s,g)=>s+g.v,0),ZT=Math.max(inc,used),pz=v=>{const x=v/inc*100;return x>0&&x<1?'<1%':Math.round(x)+'%';},ZP=inc-used>.005?[...Z,{v:inc-used,c:'var(--left)'}]:Z;PB=`${Z.length?`<div class="pieb" id="pieb">${pie(ZP,ZT)}<span class="leg">${(inc>0?D:Z).map(g=>`<span>${dotc(g.c)}<span class="ln">${esc(g.n)}</span><b class="${inc>0&&!g.save&&g.v-g.b>.005?'over':''}">${inc>0?`${pz(g.v)} <small>of ${g.pct}%</small>`:Math.round(g.v/ZT*100)+'%'}</b></span>`).join('')}${inc>0?`${inc-used>.005?`<span>${dotc('var(--left)')}<span class="ln">Not spent</span><b>${pz(inc-used)}</b></span>`:''}<small class="lk">Share of income</small>`:''}</span></div>`:'<p class="hint">Nothing sorted in this time.</p>'}${bucketList(D)}<button class="btn" style="margin-top:12px" data-act="buckets">Edit buckets</button>`;
  }
  return `<section class="card sum"><div class="boxt"><h2 class="boxh">${J?'Projected':'Spent'}</h2>${profBtn()}</div><div class="lbl" style="margin-top:10px">${J?`Typical ${S.per==='f'?'2 weeks':PER[S.per].each}`:esc(rangeName(R))}</div><div class="big">${money(T)}</div>${W>0?`<p class="hint" style="margin:-6px 0 12px">Plus ${J?'about ':''}${money(W)} still in Unsorted</p>`:''}${J?`<p class="hint" style="margin:-6px 0 12px">From ${esc(rangeName([R[0],R[1]]))}. Transfers, ignored and one-offs are left out.</p>${projNote(J,T,W)}`:''}${versus(L,T,W)}
- ${PB||`${P.length?`<button class="pieb" id="pieb" data-act="pietog" aria-expanded="${S.pieOpen}" aria-label="Spending by category">${pie(P,PT)}<span class="leg">${P.map(p=>`<span>${dotc(p.c)}<span class="ln">${esc(p.n)}</span><b>${pc(p.v)}</b></span>`).join('')}</span></button><button class="lnk pieh" data-act="pietog" tabindex="-1" aria-hidden="true">${S.pieOpen?'Hide categories':'Show every category'}</button>`:'<p class="hint">Nothing sorted in this time.</p>'}${A.length&&(S.pieOpen||!P.length)?`<div class="goals">${A.some(g=>g.b||g.u)?`<p class="hint" style="margin:4px 0">${A.some(g=>g.b)?'The thin line is your budget. ':''}${J?'':`Avg is each ${PER[S.per].each} over ${overWhat()}.`}</p>`:''}${A.map(g=>catRow(g,C[g.k]||'var(--c5)',max)).join('')}</div>`:''}<button class="btn" style="margin-top:12px" data-act="budget">${B.size?'Edit budgets':'Set budgets'}</button>`}</section>`;
+ ${PB||`${P.length?`<button class="pieb" id="pieb" data-act="pietog" aria-expanded="${S.pieOpen}" aria-label="Spending by category">${pie(P,PT)}<span class="leg">${P.map(p=>`<span>${dotc(p.c)}<span class="ln">${esc(p.n)}</span><b>${pc(p.v)}</b></span>`).join('')}</span></button><button class="lnk pieh" data-act="pietog" tabindex="-1" aria-hidden="true">${S.pieOpen?'Hide categories':'Show every category'}</button>`:'<p class="hint">Nothing sorted in this time.</p>'}${A.length&&(S.pieOpen||!P.length)?`<div class="goals">${A.some(g=>g.b||g.u)?`<p class="hint" style="margin:4px 0">${A.some(g=>g.b)?`The thin line is your budget${A.some(g=>g.r)?' plus regular payments':''}. `:''}${J?'':`Avg is each ${PER[S.per].each} over ${overWhat()}.`}</p>`:''}${A.map(g=>catRow(g,C[g.k]||'var(--c5)',max)).join('')}</div>`:''}<button class="btn" style="margin-top:12px" data-act="budget">${B.size?'Edit budgets':'Set budgets'}</button>`}</section>`;
+}
+
+/* ---------- Budget against actual: only the categories you've set a budget for, without regular payments, whichever profile is on ---------- */
+function budgetBox(R,L){
+ const V=flexOf(L),RT=[...regOf(L).values()].reduce((s,v)=>s+v,0),W=sumA(L.filter(t=>t.wait&&t.a>0)),sum=(A,f)=>A.reduce((s,g)=>s+f(g),0),
+ A=goals().map(g=>({k:g.k,n:catName(g.k),b:goalIn(g),v:V.get(g.k)||0,save:g.k==='sav'})).sort((a,b)=>b.v/b.b-a.v/a.b),
+ head=`<section class="card sum"><h2 class="boxh">Budget</h2><div class="lbl" style="margin-top:10px">${esc(rangeName(R))}</div>`;
+ if(!A.length)return head+`<p style="margin:12px 0">Pick the categories you want to keep an eye on and give each one a budget. Regular payments are left out, so you'll see what's left to spend.</p><button class="btn pri" data-act="budget">Set budgets</button></section>`;
+ /* Putting away more than planned is good, so savings never count as overspending */
+ const X=A.filter(g=>!g.save),B=sum(X,g=>g.b),T=sum(X,g=>g.v),d=B-T,over=d<-.005,
+ rest=sum([...V].filter(([k])=>!A.some(g=>g.k===k)),x=>x[1]),
+ days=Math.round((R[1]-today())/DAY)+1,end=esc(fmtD(R[1],{day:'numeric',month:'long'})),open=days>0&&R[0]<=today(),
+ amt=v=>Math.abs(v)<1e5?money(v):money(v).replace(/\.\d\d$/,''),
+ row=g=>{const more=g.v-g.b>.005,bad=more&&!g.save,p=g.v>0?Math.min(100,Math.max(1.5,g.v/g.b*100)):0;
+  return `<button class="row acc" data-act="bcat" data-k="${esc(g.k)}"><span class="bva"><span class="n">${esc(g.n)}</span><span><span class="sr">Budget </span>${amt(g.b)}</span><b class="${bad?'over':''}"><span class="sr">Actual </span>${amt(g.v)}</b></span><span class="track"><i style="width:${p}%;background:var(${bad?'--danger':'--green'})"></i></span><span class="under"><span class="${bad?'over':''}">${more?`${money(g.v-g.b)} ${g.save?'more than planned':'over'}`:`${money(g.b-Math.max(0,g.v))} ${g.save?'to go':'left'}`}</span><span>${Math.max(0,Math.round(g.v/g.b*100))}%</span></span></button>`;};
+ return head+`${X.length?`<div class="big ${over?'over':''}">${money(Math.abs(d))}</div><p class="hint" style="margin:-6px 0 12px">${over?`over your ${money(B)} target${open?'':` at ${end}`}`:open?`left to spend until ${end}`:`left at ${end}`}</p>${open&&!over&&days>1?`<p class="hint" style="margin:-6px 0 12px">${days} days to go, about ${money(d/days)} a day</p>`:''}<div class="real" style="margin-bottom:12px"><span>${money(T)} spent</span><span>${money(B)} target</span></div>`:''}${W>0?`<p class="hint" style="margin:0 0 12px"><span class="flag">This may be too low.</span> ${money(W)} is still in Unsorted.</p>`:''}
+ <div class="goals"><div class="bva bvh" aria-hidden="true"><span></span><span>Budget</span><span>Actual</span></div>${A.map(row).join('')}</div><p class="hint" style="margin:12px 0 0;text-align:left">${RT>.005?`Regular payments of ${money(RT)} are left out. `:''}${rest>.005?`Another ${money(rest)} went on categories with no budget. `:''}${X.length&&X.length<A.length?'Savings aren\'t part of the target.':''}</p><button class="btn" style="margin-top:12px" data-act="budget">Edit budgets</button></section>`;
 }
 
 const upNext=()=>live().map(p=>({p,t:nextDate(p)})).filter(x=>x.t!=null).sort((a,b)=>a.t-b.t);
@@ -982,7 +1001,7 @@ function checkData(ym){
  return atMonth(monthOff(ym),()=>{
   const R=homeRange(),L=inRange(R),out={ym,R,inc:incomeOf(L),spent:sumA(L.filter(t=>t.ct)),wait:sumA(L.filter(t=>t.wait&&t.a>0)),part:B.at(-1).day>R[0]+3*DAY?B.at(-1).day:0,stop:B[0].day<R[1]-3*DAY?B[0].day:0,rows:[]};
   if(profK()!=='std'){const I=bucketInc();out.none=I.none;if(I.inc>0)out.rows=bucketData(L).map(g=>({...g,save:SAVES.has(g.k),ok:SAVES.has(g.k)?g.v>=g.b*.95:g.v<=g.b*1.02}));}
-  else{const G=new Map(groups(L.filter(t=>t.ct)).map(g=>[g.k,g.v]));out.rows=goals().map(g=>({k:g.k,n:catName(g.k),v:G.get(g.k)||0,b:goalIn(g),sub:[]})).map(g=>({...g,ok:g.v<=g.b*1.02}));}
+  else{const G=flexOf(L);out.rows=goals().map(g=>({k:g.k,n:catName(g.k),v:G.get(g.k)||0,b:goalIn(g),sub:[]})).map(g=>({...g,ok:g.v<=g.b*1.02}));}
   return out;
  });
 }
@@ -1032,7 +1051,7 @@ function vHome(){
  const menu=`<div class="menu">${dupBtn()}${unBtn()}${goalBtn()}${checkBtn(false)}<button class="mbtn" data-act="txs">${icon('pie')}<span><b>Transactions</b><span>${book().length?'Find or change any of them':'See where all your money goes'}</span></span></button><button class="mbtn" data-act="payments">${icon('list')}<span><b>Payments</b><span>${store.pays().length?plural(store.pays().length,'recurring payment'):'Regular bills and subscriptions'}</span></span></button>${up.length?`<button class="mbtn" data-act="next">${icon('cal')}<span><b>Next up</b><span>${esc(up[0].p.name)}, ${inDays(up[0].t).toLowerCase()}</span></span></button>`:''}<button class="mbtn" data-act="accounts">${icon('card')}<span><b>Accounts</b><span>${store.accts().length?plural(store.accts().length,'account'):'Where the money comes from'}</span></span></button><button class="mbtn" data-act="import">${icon('pdf')}<span><b>Import</b><span>Transactions from your bank</span></span></button></div>`;
  if(!store.pays().length&&!book().length&&!goals().length)return head+`<div class="card empty"><b>This little piggy is empty</b>Add your rent, power, phone or subscriptions and SNOUT works out what they cost you each week, 2 weeks, month and year. Or import a CSV from your bank and it finds them for you.</div>${menu}`;
  const R=homeRange(),RL=inRange(R),old=book().at(-1),J=S.proj&&old?project():null;
- return head+checkBtn(true)+perSeg()+(old?`<div style="height:8px"></div>${seg('proj',[['','Actual'],['1','Projected']],J?'1':'')}`:'')+`${J?`<div class="f" style="margin:12px 0"><span class="lbl">Based on the last</span>${Object.keys(HIST).filter(n=>!J.C.includes(n)).reduce((h,n)=>h.replace(`id="hist-${n}"`,`id="hist-${n}" class="dim"`),seg('hist',Object.entries(HIST),J.n))}</div>`:old?`<div class="mon hmon"><button class="back" id="hprev" data-act="hper" data-k="-1" aria-label="Earlier" ${old.day>=R[0]?'disabled':''}>${icon('back')}</button><b>${esc(rangeName(R))}</b><button class="back" id="hnext" data-act="hper" data-k="1" aria-label="Later" ${S.hp>=0?'disabled':''}>${icon('fwd')}</button></div>`:'<div style="height:12px"></div>'}${J?(J.ready?spentBox(J.R,J.L,J):projStop(J)):old?spentBox(R,RL):asideBox(cnt,sum)}${goalBox()}${loanBox()}${menu}`;
+ return head+checkBtn(true)+perSeg()+(old?`<div style="height:8px"></div>${seg('proj',[['','Actual'],['b','Budget'],['1','Projected']],J?'1':S.bud?'b':'')}`:'')+`${J?`<div class="f" style="margin:12px 0"><span class="lbl">Based on the last</span>${Object.keys(HIST).filter(n=>!J.C.includes(n)).reduce((h,n)=>h.replace(`id="hist-${n}"`,`id="hist-${n}" class="dim"`),seg('hist',Object.entries(HIST),J.n))}</div>`:old?`<div class="mon hmon"><button class="back" id="hprev" data-act="hper" data-k="-1" aria-label="Earlier" ${old.day>=R[0]?'disabled':''}>${icon('back')}</button><b>${esc(rangeName(R))}</b><button class="back" id="hnext" data-act="hper" data-k="1" aria-label="Later" ${S.hp>=0?'disabled':''}>${icon('fwd')}</button></div>`:'<div style="height:12px"></div>'}${J?(J.ready?spentBox(J.R,J.L,J):projStop(J)):old?(S.bud?budgetBox(R,RL):spentBox(R,RL)):asideBox(cnt,sum)}${goalBox()}${loanBox()}${menu}`;
 }
 function vPayments(){
  const all=store.pays(),chips=[['all','All']],seen=new Set(['all']),cc=all.filter(p=>p.how==='cc'),oneCard=cc.length&&new Set(cc.map(p=>p.acct)).size===1&&isCard(acct(cc[0].acct));
@@ -1334,7 +1353,7 @@ async function remove(msg){S.busy=true;render();if(!await store.del(S.draft.id))
 /* ---------- Events ---------- */
 const ACT={...FEEDS,
  backup(){go('backup');},savebackup:saveBackup,norestore(){S.restore=null;render();},dorestore:doRestore,
- txs(){openTxs({});},income(){openTxs({show:'in'});},hcat(k){openTxs({show:'c:'+k});},
+ txs(){openTxs({});},income(){openTxs({show:'in'});},hcat(k){openTxs({show:'c:'+k});},bcat(k){openTxs({show:'',fit:t=>t.ct&&t.cat===k&&!t.reg,name:catName(k)+', not regular'});},
  bsub(k){openTxs({show:'',fit:subFit(k),name:k[0]==='@'?`Moved to ${acct(k.slice(1))?.name||'account'}`:catName(k)});},
  more(){S.tf.max+=100;render();},tx(k){sheet({tx:k,all:false,ret:S.sheet?.tx?null:S.sheet});},gtag(k){const g=gOf(k);if(g)askTags(g);},tagpick(k){const s=S.sheet.sel;S.sheet.keep=document.getElementById('tgkeep')?.checked??true;s.has(k)?s.delete(k):s.add(k);render();},tagadd:tagAdd,tagsave:tagSave,scope(k){S.sheet.all=k==='1';render();},
  tkind(k){const i=k.indexOf('|'),g=gOf(k.slice(i+1));if(g)choose(g,k.slice(0,i));},gcat(k){const g=gOf(k);if(g)askCat(g);},gacct(k){const g=gOf(k);if(g)askAcct(g);},
@@ -1361,7 +1380,7 @@ const ACT={...FEEDS,
  check(){S.ck=prevYm();if(cfg().seen!==S.ck)saveCfg({seen:S.ck});go('check');},ckgo(k){S.ck=ymAdd(S.ck,+k);render();},ckshow(k){openTxs({show:k,u:{p:'1',ym:S.ck,from:'',to:''}});},
  bkt(k){S.bkt=S.bkt===k?'':k;render();},bsave:bucketSave,
  buckets(){const q=pset(),m={};allCats().forEach(c=>m[c[0]]=bucketOf(c[0]));S.bk={m,a:{...q.a}};go('buckets');},
- proj(k){S.proj=!!k;S.hp=0;render();},hist(k){S.ph=k;render();},
+ proj(k){if(k==='b'&&!S.bud&&S.per!=='m'){S.per='m';S.hp=0;}if(S.proj||k==='1')S.hp=0;S.proj=k==='1';S.bud=k==='b';render();},hist(k){S.ph=k;render();},
  hper(k){S.hp=Math.min(0,S.hp+ +k);render();},pietog(){S.pieOpen=!S.pieOpen;try{localStorage.setItem(OKEY,S.pieOpen?'1':'');}catch(e){}render();},
  budget(){const g={};goals().forEach(x=>g[x.k]=x);const n=catUse();S.bd={p:S.per,g,s:{},order:catList().map(c=>c.k).sort((a,b)=>!!g[b]-!!g[a]||(n[b]||0)-(n[a]||0))};go('budget');},
  bper(k){const e=goalsTyped();if(e)return fail(e);S.err='';S.bd.p=k;render();},goalsave:goalSave,

@@ -2,7 +2,7 @@
 'use strict';
 /* ---------- Setup ---------- */
 const $app=document.getElementById('app'),$layer=document.getElementById('layer');
-const VER=36,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
+const VER=37,KEY='snout.items',PKEY='snout.period',OKEY='snout.cats',BKEY='snout.backup';
 /* How often a payment repeats: d = every n days, m = every n months, y = times a year */
 const FREQ={w1:{n:'Weekly',d:7,y:52},w2:{n:'2 weekly',d:14,y:26},w4:{n:'4 weekly',d:28,y:13},m1:{n:'Monthly',m:1,y:12},m2:{n:'2 monthly',m:2,y:6},m3:{n:'3 monthly',m:3,y:4},m6:{n:'6 monthly',m:6,y:2},y1:{n:'Yearly',m:12,y:1}};
 /* Views the summary can switch between */
@@ -835,9 +835,8 @@ const bucketDef=(c,k=profK())=>{const Q=PROF[k],u=c.startsWith('u'),n=catName(c)
 /* Your choice first. Older versions saved every default as if it were a choice, so there the first bucket doesn't count as one for a category named after another. */
 const bucketOf=(c,k=profK())=>{const Q=PROF[k],q=pset(k),m=q.m?.[c],d=bucketDef(c,k);return Q.B.some(x=>x[0]===m)&&(q.v===2||m!==Q.B[0][0]||!c.startsWith('u'))?m:d;};
 const avgIncome=k=>{const J=S.proj&&S.view==='home'&&k===S.per&&project();if(J?.L)return Math.max(0,incomeOf(J.L));const l=lately(k);return l?Math.max(0,incomeOf(l.L)):0;};
-/* The income you typed, shared by every profile. Older versions kept one for each. */
-const typedInc=()=>'inc' in cfg()?cfg().inc:pset().inc||Object.values(cfg().psets||{}).find(q=>q?.inc?.a>0)?.inc||null;
-const profIncome=(k=S.per)=>{const i=typedInc();return i?.a>0&&PER[i.p]?i.a*PER[i.p].y/PER[k].y:avgIncome(k);};
+/* Budgets only ever use money marked as income in SNOUT */
+const profIncome=(k=S.per)=>avgIncome(k);
 /* Spending by bucket. Money moved into an account set aside for a bucket counts when it's moved, so spending from that account isn't counted again. */
 function bucketSum(L){
  const A=pset().a||{},out=new Map(PROF[profK()].B.map(b=>[b[0],{v:0,s:new Map()}])),at=id=>acct(id)&&out.has(A[id])?A[id]:'';
@@ -868,26 +867,24 @@ function bucketData(L){
 /* Money in that could be income, still waiting for an answer */
 const incWait=()=>{const l=lately();return l?-sumA(l.L.filter(t=>t.wait&&t.a<0&&!t.ref)):0;};
 function bucketList(D){
- const {inc,real,none,R,wait}=bucketInc(),own=typedInc()?.a>0,max=Math.max(1,...D.map(g=>Math.max(g.v,g.b))),open=S.bkt,each=`${S.per==='q'?'every':'a'} ${S.per==='f'?'fortnight':PER[S.per].each}`,when=esc(rangeName(R)),
+ const {inc,real,none,R,wait}=bucketInc(),max=Math.max(1,...D.map(g=>Math.max(g.v,g.b))),open=S.bkt,each=`${S.per==='q'?'every':'a'} ${S.per==='f'?'fortnight':PER[S.per].each}`,when=esc(rangeName(R)),
   note=(a,b)=>`<p class="hint" style="margin:4px 0"><span class="flag">${a}</span> ${b}</p>`;
- return `<div class="goals"><p class="hint" style="margin:4px 0">${inc>0?`${real?`Budgets come from the ${money(inc)} that came in during ${when}.`:`Budgets come from ${own?'your income of':'your average income,'} ${money(inc)} ${each}.`} Inside a bucket, the budget is split by your own budgets or what you usually spend.`:'Buckets get their budget from your average income. Import the account your pay goes into, or type your income under Edit buckets.'}</p>${none&&inc>0?note('No income found.',`Nothing came in during ${when}, so this uses your ${own?'usual':'average'} income instead.`):''}${wait>0?note('This may be too low.',`${money(wait)} that came in during ${when} is still in Unsorted.`):''}${!real&&!own&&inc>0&&lately()&&!lately().full?note('This is rough.',`It comes from only ${longName(lately().have)} of history. You can type your income under Edit buckets.`):''}${!real&&!own&&!wait&&incWait()>0?note('This may be too low.',`About ${money(incWait())} ${each} of money in is still in Unsorted.`):''}${D.map(g=>{const on=open===g.k,row=catRow({...g,c:0},g.c,max).replace('data-act="hcat"',`data-act="bkt" id="bkt-${g.k}" aria-expanded="${on}"`).replace(`<span>${esc(g.n)}</span>`,`<span class="bn">${esc(g.n)} <small style="display:inline;font-weight:400">${g.pct}%</small>${icon('fwd')}</span>`);
+ return `<div class="goals"><p class="hint" style="margin:4px 0">${inc>0?`${real?`Budgets come from the ${money(inc)} that came in during ${when}.`:`Budgets come from your average income, ${money(inc)} ${each}.`} Inside a bucket, the budget is split by your own budgets or what you usually spend.`:'Buckets get their budget from your average income. Nothing in SNOUT is marked as income yet, so there is nothing to budget.'}</p>${none&&inc>0?note('No income found.',`Nothing came in during ${when}, so this uses your average income instead.`):''}${wait>0?note('This may be too low.',`${money(wait)} that came in during ${when} is still in Unsorted.`):''}${!real&&inc>0&&lately()&&!lately().full?note('This is rough.',`It comes from only ${longName(lately().have)} of history.`):''}${!real&&!wait&&incWait()>0?note('This may be too low.',`About ${money(incWait())} ${each} of money in is still in Unsorted.`):''}${D.map(g=>{const on=open===g.k,row=catRow({...g,c:0},g.c,max).replace('data-act="hcat"',`data-act="bkt" id="bkt-${g.k}" aria-expanded="${on}"`).replace(`<span>${esc(g.n)}</span>`,`<span class="bn">${esc(g.n)} <small style="display:inline;font-weight:400">${g.pct}%</small>${icon('fwd')}</span>`);
   return row+(on?`<div class="subs"><p class="hint">${g.d}</p>${g.sub.length?g.sub.map(o=>catRow(o,g.c,max).replace('data-act="hcat"','data-act="bsub"')).join(''):'<p class="hint">Nothing here yet.</p>'}</div>`:'');}).join('')}</div>`;
 }
 const profBtn=()=>`<button class="chip pbtn" id="prof" data-act="prof" aria-haspopup="dialog">${PROF[profK()].n}${icon('fwd')}</button>`;
 function drawProf(){
  $sheet.innerHTML=`<div class="shade" data-act="shut"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Budget profile"><div class="sec" style="margin:0 0 6px"><h2>Budget profile</h2><button class="lnk" data-act="shut">Cancel</button></div>${Object.entries(PROF).map(([k,q])=>`<button class="row" id="pf-${k}" data-act="profset" data-k="${k}" aria-pressed="${k===profK()}"><span class="t"><b class="n" ${k===profK()?'style="color:var(--accent)"':''}>${q.n}${k===profK()?' ✓':''}</b><small>${q.d}</small></span></button>`).join('')}<p class="hint" style="margin-top:10px">Switching only changes this view. Your categories and budgets stay as they are.</p></div>`;
 }
-const savedInc=k=>typedInc()?.a>0?String(+profIncome(k).toFixed(2)):'';
 function vBuckets(){
- const b=S.bk,k=profK(),Q=PROF[k],opt=v=>Q.B.map(x=>`<option value="${x[0]}" ${v===x[0]?'selected':''}>${x[1]}</option>`).join(''),avg=avgIncome(b.p),A=store.accts();
- return bar(Q.n+' buckets')+`${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}${seg('binp',Object.entries(PER).map(([k,p])=>[k,p.n]),b.p)}<label class="f" style="margin-top:12px"><span class="lbl">Income each ${PER[b.p].each}</span><span class="amt">$<input id="binc" data-bk="inc" inputmode="decimal" autocomplete="off" placeholder="${avg.toFixed(2)}" value="${esc(b.inc)}"></span><span class="hint">Leave blank to use your average${avg>0?`, ${money(avg)}`:''}, from ${overWhat()}. Months that are over use what really came in.</span></label>
+ const b=S.bk,k=profK(),Q=PROF[k],opt=v=>Q.B.map(x=>`<option value="${x[0]}" ${v===x[0]?'selected':''}>${x[1]}</option>`).join(''),avg=avgIncome('m'),A=store.accts();
+ return bar(Q.n+' buckets')+`${S.err?`<p class="err" role="alert">${esc(S.err)}</p>`:''}<p class="hint">Budgets come from the money marked as income in SNOUT: your average${avg>0?`, ${money(avg)} a month,`:''} for now and projections, and what really came in for months that are over.</p>
  <div class="sec"><h2>Categories</h2></div><div class="card list">${catList().map(c=>`<label class="row"><span class="t"><b class="n">${esc(c.name)}</b></span><select class="t-in bsel" id="bm-${esc(c.k)}" data-bm="${esc(c.k)}" aria-label="Bucket for ${esc(c.name)}">${opt(b.m[c.k])}</select></label>`).join('')}</div>
  ${A.length?`<div class="sec"><h2>Accounts</h2></div><p class="hint" style="margin-bottom:12px">If an account is only for one bucket, like holiday savings, choose it here. Money you move into it then counts towards that bucket, and spending from it isn't counted twice.</p><div class="card list">${A.map(a=>`<label class="row"><span class="t"><b class="n">${dot(a)}${esc(a.name)}</b></span><select class="t-in bsel" id="ba-${esc(a.id)}" data-ba="${esc(a.id)}" aria-label="Bucket for ${esc(a.name)}"><option value="">Everyday</option>${opt(b.a[a.id])}</select></label>`).join('')}</div>`:''}${dock('Save buckets','bsave')}`;
 }
 async function bucketSave(){
- const b=S.bk,k=profK(),t=b.inc.trim(),a=t?amountOf(t):0;if(isNaN(a))return fail('Income needs to be an amount like 1500.');
- const inc=a>0?(t===b.was?typedInc():{a,p:b.p}):null;
- if(!await saveCfg({inc,psets:{...cfg().psets,[k]:{v:2,m:Object.fromEntries(Object.entries(b.m).filter(([c,x])=>x!==bucketDef(c,k))),a:Object.fromEntries(Object.entries(b.a).filter(x=>x[1]))}}}))return fail(FULL);
+ const b=S.bk,k=profK();
+ if(!await saveCfg({inc:null,psets:{...cfg().psets,[k]:{v:2,m:Object.fromEntries(Object.entries(b.m).filter(([c,x])=>x!==bucketDef(c,k))),a:Object.fromEntries(Object.entries(b.a).filter(x=>x[1]))}}}))return fail(FULL);
  back();toast('Buckets saved');
 }
 function spentBox(R,L,J){
@@ -1236,9 +1233,7 @@ const ACT={...FEEDS,
  back,import(){S.imp={stage:'pick'};go('import');},impcancel(){S.imp={stage:'pick'};S.err='';render();scrollTo(0,0);},
  prof(){sheet({prof:1});},async profset(k){S.sheet=null;S.bkt='';if(PROF[k]&&!await saveCfg({prof:k}))toast('Could not save. Try again.');render();},
  bkt(k){S.bkt=S.bkt===k?'':k;render();},bsave:bucketSave,
- /* A saved income is converted. One just typed is kept, as you're saying how often you get it. */
- binp(k){const b=S.bk,i=savedInc(k);if(b.inc.trim()===b.was)b.inc=i;b.was=i;b.p=k;S.err='';render();},
- buckets(){const q=pset(),ti=typedInc(),p=ti?.a>0?ti.p:S.per,i=savedInc(p),m={};allCats().forEach(c=>m[c[0]]=bucketOf(c[0]));S.bk={p,inc:i,was:i,m,a:{...q.a}};go('buckets');},
+ buckets(){const q=pset(),m={};allCats().forEach(c=>m[c[0]]=bucketOf(c[0]));S.bk={m,a:{...q.a}};go('buckets');},
  proj(k){S.proj=!!k;S.hp=0;render();},hist(k){S.ph=k;render();},
  hper(k){S.hp=Math.min(0,S.hp+ +k);render();},pietog(){S.pieOpen=!S.pieOpen;try{localStorage.setItem(OKEY,S.pieOpen?'1':'');}catch(e){}render();},
  budget(){const g={};goals().forEach(x=>g[x.k]=x);const n=catUse();S.bd={p:S.per,g,s:{},order:catList().map(c=>c.k).sort((a,b)=>!!g[b]-!!g[a]||(n[b]||0)-(n[a]||0))};go('budget');},
@@ -1264,7 +1259,7 @@ document.addEventListener('input',e=>{const t=e.target;
  if(t.id==='q'){S.tf.q=t.value;render();return;}
  if(t.dataset?.goal){S.bd.s[t.dataset.goal]=t.value;return;}
  if(t.dataset?.fd){S.fd[t.dataset.fd]=t.value;return;}if(t.dataset?.fp){S.fd.pick[t.dataset.fp]=t.value;return;}
- if(t.dataset?.bk){S.bk[t.dataset.bk]=t.value;return;}if(t.dataset?.bm){S.bk.m[t.dataset.bm]=t.value;return;}if(t.dataset?.ba){S.bk.a[t.dataset.ba]=t.value;return;}
+ if(t.dataset?.bm){S.bk.m[t.dataset.bm]=t.value;return;}if(t.dataset?.ba){S.bk.a[t.dataset.ba]=t.value;return;}
  if(t.id==='keepv'){S.keepV=t.checked;return;}
  if(t.dataset?.tick!=null){const u=S.un;t.checked?u.sel.add(t.dataset.tick):u.sel.delete(t.dataset.tick);render();return;}
  if(t.dataset?.same&&S.sheet?.same){S.sheet.same[t.dataset.same].on=t.checked;render();return;}
